@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme/app_theme.dart';
@@ -10,6 +11,7 @@ import '../../widgets/common.dart';
 import '../../widgets/expiry_widgets.dart';
 import '../../widgets/vault_thumb.dart';
 import 'folder_picker.dart';
+import 'image_details_sheet.dart';
 import 'image_viewer_screen.dart';
 
 class ImagesScreen extends StatefulWidget {
@@ -34,8 +36,55 @@ class _ImagesScreenState extends State<ImagesScreen> {
     });
   }
 
+  Future<void> _showAddSheet() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.white,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text('Add to vault', style: AppText.h2),
+            ),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+              leading: const Icon(Icons.document_scanner_outlined, color: AppColors.primary),
+              title: const Text('Scan document', style: AppText.title),
+              subtitle: const Text(
+                'Camera with automatic edge detection, crop and clean-up. '
+                'Several pages at once.',
+                style: AppText.caption,
+              ),
+              onTap: () => Navigator.pop(ctx, 'scan'),
+            ),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+              leading: const Icon(Icons.photo_library_outlined, color: AppColors.primary),
+              title: const Text('Choose from gallery', style: AppText.title),
+              subtitle: const Text('Pick existing pictures or photos.', style: AppText.caption),
+              onTap: () => Navigator.pop(ctx, 'gallery'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'scan') {
+      await _scanDocument();
+    } else if (choice == 'gallery') {
+      await _addImages();
+    }
+  }
+
   Future<void> _addImages() async {
-    final images = context.read<ImagesController>();
     final files = context.read<FileChannelService>();
     final List<PickedImage> picked;
     try {
@@ -45,43 +94,169 @@ class _ImagesScreenState extends State<ImagesScreen> {
       return;
     }
     if (picked.isEmpty || !mounted) return;
+    final result = await _importPicked(picked);
+    if (mounted) await _reportImport(result.added, result.errors);
+  }
 
+  /// Encrypts and stores picked/scanned files one at a time (low memory).
+  Future<({int added, List<String> errors, String? firstId})> _importPicked(
+    List<PickedImage> picked, {
+    String Function(int index, PickedImage item)? nameFor,
+    bool deleteAfter = false,
+  }) async {
+    final images = context.read<ImagesController>();
+    final files = context.read<FileChannelService>();
     final errors = <String>[];
     var added = 0;
-    await runWithProgress(context, 'Encrypting ${picked.length} image(s)\u2026', () async {
-      for (final item in picked) {
+    String? firstId;
+    await runWithProgress(context, 'Encrypting ${picked.length} page(s)\u2026', () async {
+      for (var i = 0; i < picked.length; i++) {
+        final item = picked[i];
         try {
           final bytes = await files.readPicked(item);
           final error = await images.addImage(
-            ImportItem(name: item.name, mime: item.mime, bytes: bytes),
+            ImportItem(name: nameFor?.call(i, item) ?? item.name, mime: item.mime, bytes: bytes),
           );
           if (error == null) {
             added++;
+            firstId ??= images.lastAddedImageId;
           } else {
             errors.add(error);
           }
         } catch (_) {
           errors.add('${item.name}: could not be read.');
+        } finally {
+          if (deleteAfter) {
+            try {
+              await files.deletePicked(item);
+            } catch (_) {}
+          }
         }
       }
     });
-    if (!mounted) return;
+    return (added: added, errors: errors, firstId: firstId);
+  }
+
+  Future<void> _reportImport(int added, List<String> errors) async {
     if (errors.isEmpty) {
       showSnack(context, 'Added $added image${added == 1 ? '' : 's'}.');
-    } else {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text('Added $added, skipped ${errors.length}', style: AppText.h2),
-          content: Text(errors.take(6).join('\n'), style: AppText.body),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
-          ],
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text('Added $added, skipped ${errors.length}', style: AppText.h2),
+        content: Text(errors.take(6).join('\n'), style: AppText.body),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+        ],
+      ),
+    );
+  }
+
+  static String _two(int v) => v.toString().padLeft(2, '0');
+
+  static String _stamp(DateTime d) =>
+      '${d.year}${_two(d.month)}${_two(d.day)}-${_two(d.hour)}${_two(d.minute)}';
+
+  Future<void> _scanDocument() async {
+    final files = context.read<FileChannelService>();
+    final List<PickedImage> pages;
+    try {
+      pages = await files.scanDocument();
+    } on PlatformException catch (e) {
+      if (mounted) {
+        showSnack(
+          context,
+          e.code == 'scanner_unavailable'
+              ? 'The document scanner needs Google Play services and is not '
+                  'available on this device. Use "Choose from gallery" with a photo.'
+              : 'Scanning failed. Please try again.',
+        );
+      }
+      return;
+    } catch (_) {
+      if (mounted) showSnack(context, 'Scanning failed. Please try again.');
+      return;
+    }
+    if (pages.isEmpty || !mounted) return;
+
+    final stamp = _stamp(DateTime.now());
+    final result = await _importPicked(
+      pages,
+      deleteAfter: true,
+      nameFor: (i, _) => 'Scan $stamp p${i + 1}.jpg',
+    );
+    if (!mounted) return;
+    if (result.errors.isNotEmpty) {
+      await _reportImport(result.added, result.errors);
+      if (result.added == 0 || !mounted) return;
+    }
+    final setExpiry = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        icon: const Icon(Icons.check_circle_rounded, color: AppColors.success, size: 32),
+        title: const Text('Scan saved', style: AppText.h2),
+        content: Text(
+          '${result.added} page${result.added == 1 ? '' : 's'} saved and encrypted. '
+          'Does this document have an expiry date? The app can read it from the '
+          'scan and remind you before it expires.',
+          style: AppText.body,
         ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Not now')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Set expiry date'),
+          ),
+        ],
+      ),
+    );
+    if (setExpiry == true && result.firstId != null && mounted) {
+      await showImageDetailsSheet(context, result.firstId!);
+    }
+  }
+
+  Future<void> _exportPdf() async {
+    final images = context.read<ImagesController>();
+    final files = context.read<FileChannelService>();
+    final selected = _selected.map(images.imageById).whereType<VaultImage>().toList()
+      ..sort((a, b) {
+        final byDate = a.createdAt.compareTo(b.createdAt);
+        return byDate != 0 ? byDate : a.name.compareTo(b.name);
+      });
+    if (selected.isEmpty) return;
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Save as PDF?',
+      message: 'A PDF with ${selected.length} page${selected.length == 1 ? '' : 's'} '
+          'will be saved where you choose. The PDF is NOT encrypted.',
+      confirmLabel: 'Create PDF',
+    );
+    if (!confirmed || !mounted) return;
+    try {
+      final pdf = await runWithProgress(
+        context,
+        'Creating PDF\u2026',
+        () => images.exportPdf([for (final i in selected) i.id]),
       );
+      final saved = await files.saveBytes(
+        suggestedName: 'Scan-${_stamp(DateTime.now())}.pdf',
+        mime: 'application/pdf',
+        bytes: pdf,
+      );
+      if (mounted) {
+        showSnack(context, saved ? 'PDF saved.' : 'Cancelled.');
+        if (saved) setState(_selected.clear);
+      }
+    } catch (_) {
+      if (mounted) showSnack(context, 'Could not create the PDF.');
     }
   }
 
@@ -172,12 +347,12 @@ class _ImagesScreenState extends State<ImagesScreen> {
         floatingActionButton: _selecting
             ? null
             : FloatingActionButton.extended(
-                onPressed: _addImages,
+                onPressed: _showAddSheet,
                 backgroundColor: AppColors.primary,
                 foregroundColor: Colors.white,
                 elevation: 2,
-                icon: const Icon(Icons.add_photo_alternate_outlined),
-                label: const Text('Add images', style: TextStyle(fontWeight: FontWeight.w600)),
+                icon: const Icon(Icons.add_a_photo_outlined),
+                label: const Text('Add / Scan', style: TextStyle(fontWeight: FontWeight.w600)),
               ),
         body: SafeArea(
           child: CustomScrollView(
@@ -214,8 +389,8 @@ class _ImagesScreenState extends State<ImagesScreen> {
                   child: EmptyState(
                     icon: Icons.photo_library_outlined,
                     title: atRoot ? 'No images yet' : 'This folder is empty',
-                    message: 'Tap "Add images" to store pictures encrypted on this device. '
-                        'Use the folder button to organise them.',
+                    message: 'Tap "Add / Scan" to scan a document or add pictures, stored '
+                        'encrypted on this device. Use the folder button to organise them.',
                   ),
                 ),
               if (folders.isNotEmpty)
@@ -299,6 +474,11 @@ class _ImagesScreenState extends State<ImagesScreen> {
         ),
         Expanded(
           child: Text('${_selected.length} selected', style: AppText.h2),
+        ),
+        IconButton(
+          tooltip: 'Save as PDF',
+          onPressed: _exportPdf,
+          icon: const Icon(Icons.picture_as_pdf_outlined),
         ),
         IconButton(
           tooltip: 'Move',

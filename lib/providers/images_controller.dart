@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/database/encrypted_repository.dart';
 import '../core/utils/ids.dart';
+import '../core/utils/pdf_builder.dart';
 import '../core/utils/thumbnailer.dart';
 import '../models/vault_folder.dart';
 import '../models/vault_image.dart';
@@ -54,10 +55,14 @@ class ImagesController extends ChangeNotifier {
   bool _loaded = false;
   bool _alertPending = false;
   String? _loadError;
+  String? _lastAddedImageId;
   final LinkedHashMap<String, Uint8List> _thumbs = LinkedHashMap();
 
   bool get loaded => _loaded;
   String? get loadError => _loadError;
+
+  /// Id of the picture stored by the most recent successful [addImage].
+  String? get lastAddedImageId => _lastAddedImageId;
   List<VaultFolder> get allFolders => _allFolders;
   List<VaultImage> get allImages => _allImages;
   int get totalImages => _allImages.length;
@@ -294,6 +299,7 @@ class ImagesController extends ChangeNotifier {
       rethrow;
     }
     _allImages = [..._allImages, image];
+    _lastAddedImageId = id;
     _thumbs[id] = thumb;
     notifyListeners();
     _onChanged?.call();
@@ -337,6 +343,15 @@ class ImagesController extends ChangeNotifier {
   }
 
   // ---- bytes -----------------------------------------------------------------
+
+  /// Builds a PDF (one page per picture, in the given order) from stored pictures.
+  Future<Uint8List> exportPdf(List<String> ids) async {
+    final pages = <PdfImage>[];
+    for (final id in ids) {
+      pages.add(await PdfBuilder.fromImageBytes(await imageBytes(id)));
+    }
+    return PdfBuilder.build(pages);
+  }
 
   Future<Uint8List> imageBytes(String id) => _files.read(id, ImageFileKind.image);
 

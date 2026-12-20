@@ -42,20 +42,43 @@ class FileChannelService {
     return _guard.runSuspended(() => _channel.invokeMethod<String>('openText'));
   }
 
+  List<PickedImage> _toPicked(List<Map<Object?, Object?>>? list) {
+    return [
+      for (final item in list ?? const <Map<Object?, Object?>>[])
+        PickedImage(
+          uri: item['uri'] as String,
+          name: (item['name'] as String?) ?? 'image',
+          mime: (item['mime'] as String?) ?? 'image/*',
+          size: (item['size'] as num?)?.toInt() ?? 0,
+        ),
+    ];
+  }
+
   /// Lets the user choose one or more pictures (system picker).
   Future<List<PickedImage>> pickImages() {
     return _guard.runSuspended(() async {
       final list = await _channel.invokeListMethod<Map<Object?, Object?>>('pickImages');
-      return [
-        for (final item in list ?? const <Map<Object?, Object?>>[])
-          PickedImage(
-            uri: item['uri'] as String,
-            name: (item['name'] as String?) ?? 'image',
-            mime: (item['mime'] as String?) ?? 'image/*',
-            size: (item['size'] as num?)?.toInt() ?? 0,
-          ),
-      ];
+      return _toPicked(list);
     });
+  }
+
+  /// Opens Google's on-device document scanner (camera, edge detection, crop,
+  /// clean-up). Returns the scanned pages, or an empty list if cancelled.
+  /// Throws [PlatformException] with code `scanner_unavailable` when the
+  /// device has no Google Play services scanner.
+  Future<List<PickedImage>> scanDocument({int pageLimit = 10}) {
+    return _guard.runSuspended(() async {
+      final list = await _channel.invokeListMethod<Map<Object?, Object?>>(
+        'scanDocument',
+        {'pageLimit': pageLimit},
+      );
+      return _toPicked(list);
+    });
+  }
+
+  /// Overwrites and deletes a temporary file left by the scanner.
+  Future<void> deletePicked(PickedImage image) async {
+    await _channel.invokeMethod<void>('deleteUri', {'uri': image.uri});
   }
 
   /// Reads one picked picture. Done one at a time to keep memory low.

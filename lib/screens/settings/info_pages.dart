@@ -63,6 +63,14 @@ class InfoPage extends StatelessWidget {
             'copy of the vault key: neither half works alone.',
       ),
       InfoSection(
+        'Document scanning',
+        'Scanning uses Google\'s on-device document scanner: camera, edge detection '
+            'and clean-up run on the phone and the app needs no camera permission. '
+            'Scanned pages are encrypted into the vault immediately and the temporary '
+            'scan files are overwritten and deleted. A PDF you export is a normal, '
+            'unencrypted file.',
+      ),
+      InfoSection(
         'Document alerts',
         'Expiry reminders are scheduled on the phone and never contain file names. '
             'Reading a date from a picture happens on the device.',

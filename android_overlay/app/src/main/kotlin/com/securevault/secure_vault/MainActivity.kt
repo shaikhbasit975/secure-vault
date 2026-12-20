@@ -8,7 +8,11 @@ import android.provider.OpenableColumns
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 /**
  * FlutterFragmentActivity is required by local_auth (biometric prompt).
@@ -17,6 +21,9 @@ import io.flutter.plugin.common.MethodChannel
  *   thumbnail for the whole app.
  * - A small method channel saves/opens backup files and pictures through the
  *   Storage Access Framework, so no storage permission is needed.
+ * - Document scanning uses Google's ML Kit Document Scanner (Play services):
+ *   camera, edge detection, crop and clean-up all run on the device, and the
+ *   app needs no CAMERA permission.
  */
 class MainActivity : FlutterFragmentActivity() {
     private val channelName = "securevault/files"
@@ -24,6 +31,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val requestOpen = 7102
     private val requestPickImages = 7103
     private val requestSaveBytes = 7104
+    private val requestScan = 7105
     private val maxReadBytes = 40 * 1024 * 1024
 
     private var pendingResult: MethodChannel.Result? = null
@@ -44,6 +52,11 @@ class MainActivity : FlutterFragmentActivity() {
             .setMethodCallHandler { call, result ->
                 if (call.method == "readUri") {
                     readUri(call.argument<String>("uri"), result)
+                    return@setMethodCallHandler
+                }
+                if (call.method == "deleteUri") {
+                    deleteUri(call.argument<String>("uri"))
+                    result.success(null)
                     return@setMethodCallHandler
                 }
                 if (pendingResult != null) {
@@ -89,6 +102,10 @@ class MainActivity : FlutterFragmentActivity() {
                             requestPickImages
                         )
                     }
+                    "scanDocument" -> {
+                        pendingResult = result
+                        startScanner(call.argument<Int>("pageLimit") ?: 10)
+                    }
                     "saveBytes" -> {
                         val bytes = call.argument<ByteArray>("bytes")
                         if (bytes == null) {
@@ -116,6 +133,53 @@ class MainActivity : FlutterFragmentActivity() {
         startActivityForResult(intent, code)
     }
 
+    @Suppress("DEPRECATION")
+    private fun startScanner(pageLimit: Int) {
+        val options = GmsDocumentScannerOptions.Builder()
+            .setGalleryImportAllowed(true)
+            .setPageLimit(pageLimit)
+            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+            .build()
+        GmsDocumentScanning.getClient(options)
+            .getStartScanIntent(this)
+            .addOnSuccessListener { sender ->
+                try {
+                    startIntentSenderForResult(sender, requestScan, null, 0, 0, 0)
+                } catch (e: Exception) {
+                    failPending("scanner_unavailable", "The document scanner could not be started")
+                }
+            }
+            .addOnFailureListener {
+                failPending("scanner_unavailable", "The document scanner is not available on this device")
+            }
+    }
+
+    private fun failPending(code: String, message: String) {
+        val result = pendingResult
+        pendingResult = null
+        result?.error(code, message, null)
+    }
+
+    /** Overwrites and deletes a temporary scan file left by the scanner. */
+    private fun deleteUri(uriString: String?) {
+        if (uriString == null) return
+        try {
+            val uri = Uri.parse(uriString)
+            if (uri.scheme == "file") {
+                val file = File(uri.path ?: return)
+                if (file.exists()) {
+                    file.writeBytes(ByteArray(file.length().toInt()))
+                    file.delete()
+                }
+            } else {
+                contentResolver.delete(uri, null, null)
+            }
+        } catch (e: Exception) {
+            // Best effort clean-up.
+        }
+    }
+
     /** Reads one picked picture off the main thread. */
     private fun readUri(uriString: String?, result: MethodChannel.Result) {
         if (uriString == null) {
@@ -138,9 +202,12 @@ class MainActivity : FlutterFragmentActivity() {
         }.start()
     }
 
-    private fun describe(uri: Uri): HashMap<String, Any?> {
-        var name = "image"
+    private fun describe(uri: Uri, fallbackName: String = "image"): HashMap<String, Any?> {
+        var name = fallbackName
         var size = 0L
+        if (uri.scheme == "file") {
+            size = File(uri.path ?: "").length()
+        }
         contentResolver.query(uri, null, null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) {
                 val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
@@ -152,7 +219,7 @@ class MainActivity : FlutterFragmentActivity() {
         return hashMapOf(
             "uri" to uri.toString(),
             "name" to name,
-            "mime" to (contentResolver.getType(uri) ?: "image/*"),
+            "mime" to (if (uri.scheme == "file") "image/jpeg" else (contentResolver.getType(uri) ?: "image/*")),
             "size" to size
         )
     }
@@ -160,7 +227,8 @@ class MainActivity : FlutterFragmentActivity() {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         val ours = requestCode == requestSave || requestCode == requestOpen ||
-            requestCode == requestPickImages || requestCode == requestSaveBytes
+            requestCode == requestPickImages || requestCode == requestSaveBytes ||
+            requestCode == requestScan
         if (!ours) {
             super.onActivityResult(requestCode, resultCode, data)
             return
@@ -177,7 +245,7 @@ class MainActivity : FlutterFragmentActivity() {
         if (cancelled) {
             when (requestCode) {
                 requestSave, requestSaveBytes -> result.success(false)
-                requestPickImages -> result.success(ArrayList<Any>())
+                requestPickImages, requestScan -> result.success(ArrayList<Any>())
                 else -> result.success(null)
             }
             return
@@ -202,6 +270,14 @@ class MainActivity : FlutterFragmentActivity() {
                     } else {
                         result.success(String(read, Charsets.UTF_8))
                     }
+                }
+                requestScan -> {
+                    val scan = GmsDocumentScanningResult.fromActivityResultIntent(data)
+                    val list = ArrayList<HashMap<String, Any?>>()
+                    scan?.pages?.forEachIndexed { index, page ->
+                        list.add(describe(page.imageUri, "scan_page_${index + 1}.jpg"))
+                    }
+                    result.success(list)
                 }
                 requestPickImages -> {
                     val list = ArrayList<HashMap<String, Any?>>()

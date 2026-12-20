@@ -41,6 +41,13 @@ if not has("oreLibraryDesugaring"):
            "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n")
     s = s.rstrip() + "\n" + dep
 
+# 3b) ML Kit Document Scanner (Google Play services module, used by MainActivity.kt)
+if not has("play-services-mlkit-document-scanner"):
+    dep = ('\ndependencies {\n    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1")\n}\n'
+           if kts else
+           "\ndependencies {\n    implementation 'com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1'\n}\n")
+    s = s.rstrip() + "\n" + dep
+
 # 4) signing from environment variables (CI) with debug fallback (local)
 if not has("KEYSTORE_PASSWORD"):
     if kts:
@@ -94,5 +101,5 @@ if not re.search(r"[sS]hrinkResources", s):
 if s != orig:
     path.write_text(s)
 print("patched", path)
-for needle in ["minSdk", "useLegacyPackaging", "esugaring", "KEYSTORE_PASSWORD", "hrinkResources"]:
+for needle in ["minSdk", "useLegacyPackaging", "esugaring", "document-scanner", "KEYSTORE_PASSWORD", "hrinkResources"]:
     print(f"  {needle:20s}", "OK" if needle in s else "MISSING - add by hand")

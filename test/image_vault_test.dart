@@ -205,6 +205,33 @@ void main() {
       );
     });
 
+    test('lastAddedImageId follows the most recent import', () async {
+      expect(controller.lastAddedImageId, isNull);
+      await controller.addImage(ImportItem(name: '1.jpg', mime: 'image/jpeg', bytes: _bytes('1')));
+      final first = controller.lastAddedImageId;
+      expect(first, isNotNull);
+      await controller.addImage(ImportItem(name: '2.jpg', mime: 'image/jpeg', bytes: _bytes('2')));
+      expect(controller.lastAddedImageId, isNot(first));
+      expect(controller.imageById(controller.lastAddedImageId!)!.name, '2.jpg');
+    });
+
+    test('exports selected pictures as a PDF in the given order', () async {
+      Uint8List jpeg(int w, int h) => Uint8List.fromList([
+            0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08, h >> 8, h & 0xFF, w >> 8, w & 0xFF,
+            0x03, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0, 0xFF, 0xD9,
+          ]);
+      await controller.addImage(ImportItem(name: 'p1.jpg', mime: 'image/jpeg', bytes: jpeg(100, 200)));
+      final p1 = controller.lastAddedImageId!;
+      await controller.addImage(ImportItem(name: 'p2.jpg', mime: 'image/jpeg', bytes: jpeg(300, 150)));
+      final p2 = controller.lastAddedImageId!;
+
+      final pdf = await controller.exportPdf([p2, p1]);
+      final text = String.fromCharCodes(pdf);
+      expect(text.startsWith('%PDF-1.4'), isTrue);
+      expect(text.contains('/Count 2'), isTrue);
+      expect(text.indexOf('/Width 300') < text.indexOf('/Width 100'), isTrue);
+    });
+
     test('clear drops everything from memory', () async {
       await controller.createFolder('X');
       controller.clear();

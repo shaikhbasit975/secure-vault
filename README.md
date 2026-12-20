@@ -82,6 +82,14 @@ and expiry dates live inside encrypted database rows. Folders can be nested.
 (7-90 days). Alerts show as a banner, a badge on the Images tab, a dialog after
 unlock, and phone notifications (generic text, never file names). "Read from
 picture" runs ML Kit OCR on the device and suggests a date that you confirm.
+**Document scanning.** *Images -> Add / Scan -> Scan document* opens Google's
+ML Kit Document Scanner (Play services): camera, automatic edge detection,
+crop, filters, up to 10 pages. Pages are encrypted into the current folder as
+`Scan <date> pN.jpg`, the temporary scan files are overwritten and deleted, and
+the app offers to read the expiry date from the scan. Select pages and tap the
+PDF icon to export them as a PDF (unencrypted file, page size follows the
+picture; JPEG pages are embedded as they are, so the PDF is not larger).
+Needs Google Play services; on other phones use "Choose from gallery".
 **Google (optional).** See section 9.
 
 **Screenshots.** `FLAG_SECURE` is set for the whole activity (also hides the
@@ -98,6 +106,9 @@ storage permission).
 * **Not verified here:** like the first version, none of this was compiled or
   run (no Flutter/Android SDK in the authoring environment). The Google, ML Kit
   and notification plugins in particular must be tried on a real phone.
+* **Document scanner:** uses `play-services-mlkit-document-scanner:16.0.0-beta1`
+  directly from Kotlin (no Flutter plugin). If Gradle cannot resolve it, change
+  the version in `tools/patch_gradle.py`.
 * **Google plugin versions are pinned to their stable APIs**
   (`google_sign_in ^6`, `flutter_local_notifications ^19`); newer major
   versions have different APIs and are intentionally excluded.
@@ -193,6 +204,9 @@ lose it you cannot update the installed app. Without these secrets the workflow
 still builds, but with the debug key and Google sign-in will fail.
 
 ## 10. APK size note
+
+The document scanner is a Google Play services module (about 0.5 MB in the
+APK; the module itself is downloaded by Play services on first use).
 
 ML Kit OCR adds several MB per ABI. If the APK is above your 20 MB limit, drop
 OCR: delete `lib/services/expiry_scanner.dart`, remove the "Read from picture"
