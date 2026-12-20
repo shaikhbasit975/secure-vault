@@ -54,11 +54,19 @@ jobs:
         run: flutter test
         continue-on-error: true
 
+      # Small, shrunk (R8), obfuscated builds. No universal APK (it bundles
+      # three CPU architectures and is 2-3x bigger).
       - name: Build small APKs (arm64 for modern phones, arm for old ones)
         run: >
           flutter build apk --release --split-per-abi
           --target-platform android-arm64,android-arm
           --obfuscate --split-debug-info=build/symbols
+
+      - name: Size breakdown (for diagnosing what is big)
+        run: >
+          flutter build apk --release --target-platform android-arm64
+          --analyze-size --obfuscate --split-debug-info=build/symbols-analyze || true
+        continue-on-error: true
 
       - name: Size, permissions and checksums
         run: |
