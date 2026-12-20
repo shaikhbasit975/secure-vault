@@ -4,7 +4,10 @@ import '../core/database/encrypted_repository.dart';
 import '../models/note.dart';
 
 class NotesController extends ChangeNotifier {
-  NotesController(this._repository);
+  NotesController(this._repository, {this.onChanged});
+
+  /// Called after every change (used to trigger the optional cloud backup).
+  final VoidCallback? onChanged;
 
   final EncryptedRepository<Note> _repository;
   List<Note> _notes = const [];
@@ -64,6 +67,7 @@ class NotesController extends ChangeNotifier {
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     _notes = next;
     notifyListeners();
+    onChanged?.call();
   }
 
   Future<void> toggleFavorite(Note note) {
@@ -74,11 +78,13 @@ class NotesController extends ChangeNotifier {
     await _repository.delete(id);
     _notes = _notes.where((n) => n.id != id).toList();
     notifyListeners();
+    onChanged?.call();
   }
 
   Future<void> importAll(List<Note> notes, {required bool replace}) async {
     await _repository.importAll(notes, replace: replace);
     await load();
+    onChanged?.call();
   }
 
   void setQuery(String value) {

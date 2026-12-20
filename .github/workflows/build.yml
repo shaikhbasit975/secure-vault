@@ -8,6 +8,13 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # Stable signing key (GitHub repo -> Settings -> Secrets and variables -> Actions).
+      # Needed so Google Sign-In keeps working: Google trusts the key's SHA-1.
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -27,6 +34,16 @@ jobs:
           cp -R /tmp/scaffold/android ./android
           sh tools/apply_android_overlay.sh
 
+      - name: Restore signing key
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/app/vault.jks
+            echo "Using the stable release key."
+            keytool -list -v -keystore android/app/vault.jks -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASSWORD" | grep -E "SHA1|SHA256" || true
+          else
+            echo "No KEYSTORE_BASE64 secret: building with the debug key (Google Sign-In will NOT work)."
+          fi
+
       - run: flutter pub get
 
       - name: Analyze (results shown in log)
@@ -37,12 +54,11 @@ jobs:
         run: flutter test
         continue-on-error: true
 
-      # Small, shrunk (R8) and obfuscated release builds.
-      - name: Build per-ABI APKs (smallest)
-        run: flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols
-
-      - name: Build universal APK
-        run: flutter build apk --release --obfuscate --split-debug-info=build/symbols
+      - name: Build small APKs (arm64 for modern phones, arm for old ones)
+        run: >
+          flutter build apk --release --split-per-abi
+          --target-platform android-arm64,android-arm
+          --obfuscate --split-debug-info=build/symbols
 
       - name: Size, permissions and checksums
         run: |
@@ -52,9 +68,14 @@ jobs:
           sha256sum *.apk
           echo "---- Permissions declared by the APK ----"
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort | tail -1)
-          "$AAPT" dump permissions app-release.apk || true
+          "$AAPT" dump permissions app-arm64-v8a-release.apk || true
+          echo "---- APK signing certificate (SHA-1 must match Google Cloud) ----"
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort | tail -1)
+          "$APKSIGNER" verify --print-certs app-arm64-v8a-release.apk | grep -E "SHA-1|SHA-256" || true
 
       - uses: actions/upload-artifact@v4
         with:
           name: apks
-          path: build/app/outputs/flutter-apk/*.apk
+          path: |
+            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk

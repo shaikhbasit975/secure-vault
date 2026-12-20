@@ -2,6 +2,6 @@
 class AppInfo {
   AppInfo._();
   static const name = 'Secure Vault';
-  static const version = '1.0.0';
-  static const build = '1';
+  static const version = '1.1.0';
+  static const build = '2';
 }

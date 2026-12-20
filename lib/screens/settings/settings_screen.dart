@@ -10,6 +10,8 @@ import '../../providers/notes_controller.dart';
 import '../../providers/settings_controller.dart';
 import '../../services/data_wiper.dart';
 import '../../widgets/common.dart';
+import '../../providers/cloud_controller.dart';
+import '../cloud/cloud_settings_screen.dart';
 import 'backup_flow.dart';
 import 'change_pin_screen.dart';
 import 'info_pages.dart';
@@ -93,6 +95,7 @@ class SettingsScreen extends StatelessWidget {
     final auth = context.watch<AuthController>();
     final notes = context.watch<NotesController>();
     final credentials = context.watch<CredentialsController>();
+    final cloud = context.watch<CloudController>();
 
     return Scaffold(
       body: SafeArea(
@@ -137,13 +140,26 @@ class SettingsScreen extends StatelessWidget {
               ),
             ]),
             const SizedBox(height: 24),
+            const Text('GOOGLE ACCOUNT', style: AppText.label),
+            const SizedBox(height: 8),
+            _Group(children: [
+              _Tile(
+                icon: Icons.cloud_sync_outlined,
+                title: 'Backup & PIN recovery',
+                subtitle: cloud.connected
+                    ? '${cloud.email} \u00b7 ${cloud.settings.protectionReady ? 'active' : 'set up needed'}'
+                    : 'Not connected (optional)',
+                onTap: () => _push(context, const CloudSettingsScreen()),
+              ),
+            ]),
+            const SizedBox(height: 24),
             const Text('DATA', style: AppText.label),
             const SizedBox(height: 8),
             _Group(children: [
               _Tile(
                 icon: Icons.upload_file_rounded,
                 title: 'Export encrypted backup',
-                subtitle: '${notes.total} notes, ${credentials.total} passwords',
+                subtitle: '${notes.total} notes, ${credentials.total} passwords (no images)',
                 onTap: () => exportBackupFlow(context),
               ),
               _Tile(

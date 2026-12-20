@@ -6,6 +6,14 @@ import 'package:sqflite/sqflite.dart';
 import '../security/crypto_service.dart';
 import '../security/vault_session.dart';
 
+/// One stored row exactly as it sits in the database (still encrypted).
+class RawRow {
+  const RawRow({required this.id, required this.updatedAt, required this.payload});
+  final String id;
+  final int updatedAt;
+  final Uint8List payload;
+}
+
 /// Generic repository storing each record as one AES-256-GCM encrypted blob.
 ///
 /// The record id is bound to the ciphertext as authenticated data, so a blob
@@ -110,6 +118,36 @@ class EncryptedRepository<T> {
       for (final row in prepared) {
         if (existing.contains(row['id'])) continue;
         batch.insert(table, row, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  /// Encrypted rows as stored. Used for cloud backup: the data never needs to
+  /// be decrypted to be copied, and rows stay portable because they are bound
+  /// only to the vault key and their id.
+  Future<List<RawRow>> rawRows() async {
+    final rows = await db.query(table, columns: ['id', 'updated_at', 'payload']);
+    return [
+      for (final row in rows)
+        RawRow(
+          id: row['id'] as String,
+          updatedAt: row['updated_at'] as int,
+          payload: row['payload'] as Uint8List,
+        ),
+    ];
+  }
+
+  Future<void> replaceRaw(List<RawRow> rows) async {
+    await db.transaction((txn) async {
+      await txn.delete(table);
+      final batch = txn.batch();
+      for (final row in rows) {
+        batch.insert(
+          table,
+          {'id': row.id, 'updated_at': row.updatedAt, 'payload': row.payload},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
       }
       await batch.commit(noResult: true);
     });

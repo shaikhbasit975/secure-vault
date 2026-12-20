@@ -1,8 +1,7 @@
 #!/bin/sh
 # Builds release APKs and writes APK_SIZE_REPORT.md. Run from the project root.
 set -e
-flutter build apk --release --obfuscate --split-debug-info=build/symbols
-flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols
+flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm --obfuscate --split-debug-info=build/symbols
 
 OUT=build/app/outputs/flutter-apk
 REPORT=APK_SIZE_REPORT.md

@@ -19,8 +19,9 @@ class InfoPage extends StatelessWidget {
     sections: [
       InfoSection(
         'Encryption',
-        'Every note and saved password is encrypted with AES-256-GCM before it '
-            'is written to the database. Each record uses a fresh random nonce '
+        'Every note, saved password, folder name and picture is encrypted with '
+            'AES-256-GCM before it is stored. Pictures live as encrypted files in '
+            'the app\'s private storage; the database holds only encrypted blobs. Each record uses a fresh random nonce '
             'and is bound to its own id, so tampered or swapped data is rejected.',
       ),
       InfoSection(
@@ -54,6 +55,19 @@ class InfoPage extends StatelessWidget {
             'Keystore-protected vault key. Your PIN always remains available.',
       ),
       InfoSection(
+        'Google backup and PIN reset (optional)',
+        'If you connect a Google account, the app uploads only encrypted data to a '
+            'hidden app folder in your Drive. The backup key is protected by a backup '
+            'passphrase that is never stored. For PIN reset, a random recovery key is '
+            'kept in your Google account while the phone keeps the matching locked '
+            'copy of the vault key: neither half works alone.',
+      ),
+      InfoSection(
+        'Document alerts',
+        'Expiry reminders are scheduled on the phone and never contain file names. '
+            'Reading a date from a picture happens on the device.',
+      ),
+      InfoSection(
         'Backups',
         'Encrypted backups are protected by a separate backup password you '
             'choose. If you lose that password or your PIN, the data cannot be '
@@ -67,20 +81,21 @@ class InfoPage extends StatelessWidget {
     sections: [
       InfoSection(
         'Your data stays on your device',
-        'Secure Vault works fully offline. It has no accounts, no servers and '
-            'no cloud sync. Your notes and passwords are stored only on this '
-            'device, in encrypted form.',
+        'Secure Vault works fully offline. It has no accounts and no servers of '
+            'its own. Your notes, passwords and pictures are stored on this device in '
+            'encrypted form. The Google backup is optional and off until you set it up.',
       ),
       InfoSection(
         'What we collect',
         'Nothing. The app contains no analytics, no advertising and no '
-            'tracking, and it does not request internet access.',
+            'tracking. It uses the internet only if you choose to connect a Google '
+            'account, and then only to store and fetch your own encrypted backup.',
       ),
       InfoSection(
         'Permissions',
-        'The app only uses the system biometric prompt (optional). Backup '
-            'files are saved and opened through the system file picker that '
-            'you control.',
+        'Biometric prompt (optional), notifications (document expiry reminders) and '
+            'internet (only for the optional Google backup). Pictures and backup files '
+            'are chosen and saved through the system file picker that you control.',
       ),
       InfoSection(
         'Your control',

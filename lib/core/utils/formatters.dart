@@ -27,3 +27,6 @@ String formatDuration(Duration d) {
 }
 
 String backupStamp(DateTime d) => '${d.year}${_two(d.month)}${_two(d.day)}';
+
+/// "12 May 2029"
+String formatDay(DateTime d) => '${d.day} ${_months[d.month - 1]} ${d.year}';

@@ -7,12 +7,16 @@ import '../core/security/auto_lock_policy.dart';
 import '../core/theme/app_theme.dart';
 import '../core/utils/app_info.dart';
 import '../providers/auth_controller.dart';
+import '../providers/cloud_controller.dart';
 import '../providers/credentials_controller.dart';
+import '../providers/images_controller.dart';
 import '../providers/notes_controller.dart';
 import '../providers/settings_controller.dart';
 import '../services/backup_service.dart';
 import '../services/clipboard_service.dart';
 import '../services/data_wiper.dart';
+import '../services/expiry_notifier.dart';
+import '../services/expiry_scanner.dart';
 import '../services/file_channel_service.dart';
 import 'app_dependencies.dart';
 import 'auth_gate.dart';
@@ -60,14 +64,19 @@ class _VaultAppState extends State<VaultApp> with WidgetsBindingObserver {
     if (status == AuthStatus.unlocked) {
       unawaited(_deps.notes.load());
       unawaited(_deps.credentials.load());
+      unawaited(_deps.images.load());
     } else if (previous == AuthStatus.unlocked ||
         previous == AuthStatus.offerBiometric) {
       // Vault locked (or wiped): drop decrypted data and close any open
       // editor, dialog or sheet so nothing sensitive stays on screen.
       _deps.notes.clear();
       _deps.credentials.clear();
+      _deps.images.clear();
       unawaited(_deps.clipboard.clearIfPending());
       _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+    }
+    if (status == AuthStatus.setupRequired) {
+      unawaited(_deps.cloud.load());
     }
   }
 
@@ -119,6 +128,10 @@ class _VaultAppState extends State<VaultApp> with WidgetsBindingObserver {
         ChangeNotifierProvider<SettingsController>.value(value: _deps.settings),
         ChangeNotifierProvider<NotesController>.value(value: _deps.notes),
         ChangeNotifierProvider<CredentialsController>.value(value: _deps.credentials),
+        ChangeNotifierProvider<ImagesController>.value(value: _deps.images),
+        ChangeNotifierProvider<CloudController>.value(value: _deps.cloud),
+        Provider<ExpiryNotifier>.value(value: _deps.expiryNotifier),
+        Provider<ExpiryScanner>.value(value: _deps.expiryScanner),
         Provider<BackupService>.value(value: _deps.backup),
         Provider<ClipboardService>.value(value: _deps.clipboard),
         Provider<FileChannelService>.value(value: _deps.files),

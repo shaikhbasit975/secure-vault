@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -134,6 +135,28 @@ class AuthController extends ChangeNotifier {
     _status = AuthStatus.unlocked;
     notifyListeners();
     return true;
+  }
+
+  /// Finishes a Google PIN reset or a restore on a new phone: protects the
+  /// recovered vault key with [newPin] and unlocks.
+  Future<bool> installRecoveredVault({
+    required Uint8List dek,
+    required String newPin,
+  }) async {
+    try {
+      await _auth.installVault(newPin, dek);
+      _session.attach(dek);
+      _biometricAvailable = await _biometric.isAvailable();
+      _error = null;
+      _status = AuthStatus.unlocked;
+      _setLockout(Duration.zero);
+      notifyListeners();
+      return true;
+    } catch (_) {
+      _error = 'Could not set the new PIN. Please try again.';
+      notifyListeners();
+      return false;
+    }
   }
 
   Future<bool> enableBiometric() async {

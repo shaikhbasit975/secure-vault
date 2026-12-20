@@ -1,7 +1,7 @@
 name: secure_vault
 description: Passcode & Secure Notes Vault - offline, encrypted notes and password vault.
 publish_to: "none"
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.5.0
@@ -16,6 +16,11 @@ dependencies:
   cryptography: ^2.7.0
   flutter_secure_storage: ^9.2.2
   local_auth: ^2.3.0
+  path_provider: ^2.1.4
+  google_sign_in: ^6.2.2
+  flutter_local_notifications: ^19.0.0
+  timezone: ^0.10.0
+  google_mlkit_text_recognition: ^0.15.0
 
 dev_dependencies:
   flutter_test:

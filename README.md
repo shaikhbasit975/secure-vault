@@ -1,7 +1,8 @@
 # Passcode & Secure Notes Vault (Flutter, Android)
 
-Offline, encrypted notes and password vault. Light mode only, no account, no
-cloud, no INTERNET permission, no ads, no analytics.
+Offline-first, encrypted notes, passwords and image vault. Light mode only, no
+ads, no analytics. Works fully offline; the Google backup / PIN reset is
+**optional** and the network is used only after you connect a Google account.
 
 > **Verification status — please read.**
 > This source was written in an environment that had **no Flutter SDK, no
@@ -38,7 +39,7 @@ The application id must stay `com.securevault.secure_vault` because
 flutter analyze
 flutter test
 flutter run                      # on a real device (biometrics, FLAG_SECURE)
-sh tools/size_report.sh          # universal + per-ABI release APKs -> APK_SIZE_REPORT.md
+sh tools/size_report.sh          # arm64 + armv7 release APKs -> APK_SIZE_REPORT.md
 ```
 
 Outputs are in `build/app/outputs/flutter-apk/`. Release builds are signed
@@ -74,6 +75,15 @@ background. Locking zero-fills the key, clears decrypted lists, pops open
 screens and clears a pending clipboard copy. Android backup/device transfer is
 disabled for app data.
 
+**Image vault.** Pictures are stored as AES-256-GCM encrypted files in the
+app's private folder (plus an encrypted thumbnail); folder names, picture names
+and expiry dates live inside encrypted database rows. Folders can be nested.
+**Expiry alerts.** Each picture can have an expiry date and an alert period
+(7-90 days). Alerts show as a banner, a badge on the Images tab, a dialog after
+unlock, and phone notifications (generic text, never file names). "Read from
+picture" runs ML Kit OCR on the device and suggests a date that you confirm.
+**Google (optional).** See section 9.
+
 **Screenshots.** `FLAG_SECURE` is set for the whole activity (also hides the
 recent-apps preview).
 
@@ -85,6 +95,12 @@ storage permission).
 
 ## 5. Known limitations (honest list)
 
+* **Not verified here:** like the first version, none of this was compiled or
+  run (no Flutter/Android SDK in the authoring environment). The Google, ML Kit
+  and notification plugins in particular must be tried on a real phone.
+* **Google plugin versions are pinned to their stable APIs**
+  (`google_sign_in ^6`, `flutter_local_notifications ^19`); newer major
+  versions have different APIs and are intentionally excluded.
 * **Biometrics** use `local_auth`: a successful system prompt releases the
   vault key from Keystore-backed storage. This is *not* a Keystore key bound
   to `BiometricPrompt` `CryptoObject` (that needs native code beyond
@@ -100,7 +116,9 @@ storage permission).
 
 ## 6. Test coverage (`flutter test`)
 
-PIN creation/verification, wrong PIN + lock-out, PIN change, encryption/
+Image vault (encrypted files, folders, move/delete, tamper detection), expiry
+dates and alert times, date-from-text parser, database migration v1 to v2,
+Google backup/restore/PIN reset flow (with fakes), PIN creation/verification, wrong PIN + lock-out, PIN change, encryption/
 decryption/tamper detection, note create/edit/delete, credential storage,
 plaintext-not-in-database, persistence across reopen, backup export/import/
 wrong password/tampering, auto-lock policy, controller lock clears key,
@@ -116,3 +134,68 @@ biometric flow, password generator, validators, version consistency.
 6. Export backup -> delete all data -> import backup (merge and replace).
 7. Upgrade install over a previous build -> data still opens.
 8. Compare APK sizes in `APK_SIZE_REPORT.md`.
+
+## 8. Keeping the APK small
+
+* Install **`app-arm64-v8a-release.apk`** (all modern phones). Do not use a
+  universal APK: it contains three CPU architectures.
+* Already enabled: R8 code shrinking, resource shrinking, obfuscation,
+  icon-font tree shaking, compressed native libraries (`useLegacyPackaging`),
+  no image/font assets, only 6 runtime packages.
+* For the Play Store upload an **AAB** (`flutter build appbundle --release`);
+  Google then delivers a per-device APK of roughly the arm64 size.
+* To see what is big: `flutter build apk --release --target-platform android-arm64 --analyze-size`.
+
+## 9. Google account: backup, restore and PIN reset
+
+Everything is optional and off until you connect an account in
+*Settings -> Google account -> Backup & PIN recovery*.
+
+* **What is uploaded:** only ciphertext (database rows and encrypted picture
+  files), in the hidden Drive *appDataFolder* (scope `drive.appdata`, which is
+  not a "sensitive" Google scope).
+* **Backup passphrase:** you choose it when setting up. It wraps the vault key
+  in `keyfile.json` and is never stored. New phone: *Restore from Google
+  account* on the first screen -> sign in -> passphrase -> new PIN.
+* **Forgot PIN:** *Forgot PIN? -> Reset with Google account*. You sign in to
+  the connected account and choose a new PIN. Nothing is e-mailed: a mailed PIN
+  would sit in the mailbox as plain text and needs the restricted Gmail send
+  scope. How it works: a random recovery key is stored only in your Google
+  account, the phone keeps the vault key wrapped with it. Neither half opens the
+  vault alone.
+* **Trade-off:** anyone who has your Google account *and* your phone can reset
+  the PIN. Use a strong Google password and 2-step verification, or leave PIN
+  recovery off (the backup keeps working).
+
+### One-time Google Cloud setup (needed for sign-in to work)
+
+1. console.cloud.google.com -> create a project -> **APIs & Services ->
+   Library -> Google Drive API -> Enable**.
+2. **OAuth consent screen:** External, add your e-mail as a test user, add the
+   scope `.../auth/drive.appdata`. Click **Publish app** (no review needed for
+   this scope) so sign-in does not expire every 7 days.
+3. **Credentials -> Create credentials -> OAuth client ID -> Android**:
+   package name `com.securevault.secure_vault`, SHA-1 = the certificate of the
+   **stable keystore** below.
+
+### Stable signing key (required: the SHA-1 must not change between builds)
+
+```sh
+keytool -genkey -v -keystore vault.jks -alias vault -keyalg RSA -keysize 2048 -validity 10000
+keytool -list -v -keystore vault.jks -alias vault        # copy the SHA1 into Google Cloud
+base64 -w0 vault.jks                                      # (macOS: base64 -i vault.jks)
+```
+
+GitHub repo -> Settings -> Secrets and variables -> Actions -> add
+`KEYSTORE_BASE64` (the base64 text), `KEYSTORE_PASSWORD`, `KEY_ALIAS` (`vault`),
+`KEY_PASSWORD`. **Back up vault.jks somewhere safe and never commit it**: if you
+lose it you cannot update the installed app. Without these secrets the workflow
+still builds, but with the debug key and Google sign-in will fail.
+
+## 10. APK size note
+
+ML Kit OCR adds several MB per ABI. If the APK is above your 20 MB limit, drop
+OCR: delete `lib/services/expiry_scanner.dart`, remove the "Read from picture"
+button and `ExpiryScanner` usage in `image_details_sheet.dart` / `app.dart` /
+`app_dependencies.dart`, and delete `google_mlkit_text_recognition` from
+`pubspec.yaml`. Manual date picking and all alerts keep working.

@@ -79,6 +79,7 @@ class AuthService {
   static const _biometricKey = 'vault.bio';
   static const _attemptsKey = 'vault.attempts';
   static const _lockUntilKey = 'vault.lock_until';
+  static const _recoveryKey = 'vault.recovery';
   static const _maxLockout = Duration(hours: 1);
 
   final SecureStore _store;
@@ -86,19 +87,61 @@ class AuthService {
   final DateTime Function() _clock;
 
   List<int> get _wrapAad => utf8.encode('securevault:dek:v1');
+  List<int> get _recoveryAad => utf8.encode('securevault:recovery:v1');
 
   Future<bool> isSetUp() async => (await _store.read(_recordKey)) != null;
 
   /// Creates a brand-new vault key protected by [pin] and returns it.
   Future<Uint8List> createVault(String pin) async {
+    final dek = _crypto.randomBytes(CryptoService.keyLength);
+    await installVault(pin, dek);
+    return dek;
+  }
+
+  /// Protects an existing vault key [dek] with [pin] and clears the failed
+  /// attempt counter. Used when the key was recovered (Google reset) or
+  /// restored from a backup on a new phone.
+  Future<void> installVault(String pin, Uint8List dek) async {
     if (!Validators.isValidPin(pin)) {
       throw ArgumentError('PIN must be exactly 6 digits');
     }
-    final dek = _crypto.randomBytes(CryptoService.keyLength);
     await _writeRecord(pin, dek);
     await _resetAttempts();
-    return dek;
   }
+
+  // ---- PIN recovery through the connected Google account -------------------
+  //
+  // A random 256-bit recovery key R is generated. The phone keeps the vault
+  // key wrapped with R (Keystore-backed storage); R itself is stored ONLY in
+  // the user's Google account. Neither half is useful alone: a thief with the
+  // phone cannot unwrap the vault key, and someone with only the Google
+  // account has no vault data.
+
+  Future<bool> hasRecovery() async => (await _store.read(_recoveryKey)) != null;
+
+  /// Creates a recovery key, stores the wrapped vault key locally and returns
+  /// the recovery key so the caller can place it in the Google account.
+  Future<Uint8List> createRecovery(Uint8List dek) async {
+    final recoveryKey = _crypto.randomBytes(CryptoService.keyLength);
+    final wrapped = await _crypto.encrypt(recoveryKey, dek, aad: _recoveryAad);
+    await _store.write(_recoveryKey, base64Encode(wrapped));
+    return recoveryKey;
+  }
+
+  /// Returns the vault key, or null if [recoveryKey] is wrong or missing.
+  Future<Uint8List?> recoverDek(Uint8List recoveryKey) async {
+    final raw = await _store.read(_recoveryKey);
+    if (raw == null) return null;
+    try {
+      return await _crypto.decrypt(recoveryKey, base64Decode(raw), aad: _recoveryAad);
+    } on CryptoException {
+      return null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<void> clearRecovery() => _store.delete(_recoveryKey);
 
   Future<UnlockResult> unlock(String pin) async {
     final remaining = await lockoutRemaining();

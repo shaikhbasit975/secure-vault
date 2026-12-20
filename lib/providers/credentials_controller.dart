@@ -4,7 +4,10 @@ import '../core/database/encrypted_repository.dart';
 import '../models/credential.dart';
 
 class CredentialsController extends ChangeNotifier {
-  CredentialsController(this._repository);
+  CredentialsController(this._repository, {this.onChanged});
+
+  /// Called after every change (used to trigger the optional cloud backup).
+  final VoidCallback? onChanged;
 
   final EncryptedRepository<Credential> _repository;
   List<Credential> _items = const [];
@@ -44,17 +47,20 @@ class CredentialsController extends ChangeNotifier {
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     _items = next;
     notifyListeners();
+    onChanged?.call();
   }
 
   Future<void> delete(String id) async {
     await _repository.delete(id);
     _items = _items.where((c) => c.id != id).toList();
     notifyListeners();
+    onChanged?.call();
   }
 
   Future<void> importAll(List<Credential> items, {required bool replace}) async {
     await _repository.importAll(items, replace: replace);
     await load();
+    onChanged?.call();
   }
 
   void setQuery(String value) {

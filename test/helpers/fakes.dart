@@ -1,5 +1,6 @@
 import 'package:secure_vault/core/security/biometric_gate.dart';
 import 'package:secure_vault/core/security/secure_store.dart';
+import 'package:secure_vault/services/google_account_service.dart';
 
 class MemorySecureStore implements SecureStore {
   final Map<String, String> data = {};
@@ -28,4 +29,26 @@ class FakeBiometricGate implements BiometricGate {
 
   @override
   Future<bool> authenticate(String reason) async => succeeds;
+}
+
+class FakeGoogleAccount implements GoogleAccount {
+  FakeGoogleAccount(this.email);
+
+  /// The account that "signs in" next (null = user cancelled).
+  String? email;
+
+  @override
+  Future<String?> signIn({bool forceChooser = true}) async => email;
+
+  @override
+  Future<String?> signInSilently() async => email;
+
+  @override
+  Future<Map<String, String>> authHeaders() async => {};
+
+  @override
+  Future<void> signOut() async {}
+
+  @override
+  Future<void> disconnect() async {}
 }

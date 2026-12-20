@@ -120,8 +120,9 @@ Future<void> exportBackupFlow(BuildContext context) async {
     context: context,
     builder: (_) => const PasswordPromptDialog(
       title: 'Protect your backup',
-      message: 'Choose a password for this backup file. You will need it to '
-          'restore the backup. If you forget it, the backup cannot be opened.',
+      message: 'This file contains notes and passwords only. Pictures are backed '
+          'up with Google backup. Choose a password for the file: you need it to '
+          'restore, and if you forget it the backup cannot be opened.',
       actionLabel: 'Export',
       confirm: true,
     ),

@@ -8,6 +8,7 @@ import '../../providers/notes_controller.dart';
 import '../../providers/settings_controller.dart';
 import '../../widgets/common.dart';
 import '../../widgets/note_card.dart';
+import '../../widgets/expiry_widgets.dart';
 import '../notes/note_editor_screen.dart';
 
 class DashboardScreen extends StatelessWidget {
@@ -72,6 +73,7 @@ class DashboardScreen extends StatelessWidget {
                     const SizedBox(height: 16),
                     _SecurityStatus(biometric: settings.biometricEnabled),
                     const SizedBox(height: 16),
+                    const ExpiryAlertCard(),
                     Row(
                       children: [
                         Expanded(

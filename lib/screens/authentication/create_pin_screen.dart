@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/utils/validators.dart';
 import '../../providers/auth_controller.dart';
 import '../../widgets/common.dart';
+import '../cloud/restore_from_google_screen.dart';
 import 'pin_entry_view.dart';
 
 class CreatePinScreen extends StatefulWidget {
@@ -59,6 +60,15 @@ class _CreatePinScreenState extends State<CreatePinScreen> {
             : 'This 6-digit PIN protects your vault. It cannot be recovered if you forget it.',
         errorText: _error,
         allowReveal: true,
+        footer: confirming
+            ? null
+            : TextButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const RestoreFromGoogleScreen()),
+                ),
+                icon: const Icon(Icons.cloud_download_outlined, size: 18),
+                label: const Text('Restore from Google account'),
+              ),
         onCompleted: _onCompleted,
       ),
     );

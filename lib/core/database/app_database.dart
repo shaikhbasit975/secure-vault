@@ -9,15 +9,24 @@ class AppDatabase {
 
   final Database db;
 
-  static const schemaVersion = 1;
+  static const schemaVersion = 2;
   static const fileName = 'vault.db';
   static const notesTable = 'notes';
   static const credentialsTable = 'credentials';
+  static const foldersTable = 'folders';
+  static const imagesTable = 'images';
+  static const allTables = [notesTable, credentialsTable, foldersTable, imagesTable];
 
   /// Migration steps keyed by the schema version they upgrade *to*.
-  /// Version 1 is created by [_onCreate]; add `2: (db) async {...}` etc. here
-  /// when the schema changes. Existing installs then upgrade step by step.
-  static final Map<int, Future<void> Function(Database db)> _migrations = {};
+  /// A fresh install runs [_onCreate] (latest schema). Existing installs run
+  /// every step between their version and the current one.
+  /// v2 adds the image vault tables (folders, images).
+  static final Map<int, Future<void> Function(Database db)> _migrations = {
+    2: (db) async {
+      await _createTable(db, foldersTable);
+      await _createTable(db, imagesTable);
+    },
+  };
 
   static Future<AppDatabase> open({String? path, DatabaseFactory? factory}) async {
     final f = factory ?? databaseFactory;
@@ -37,15 +46,21 @@ class AppDatabase {
     return AppDatabase._(db);
   }
 
+  static Future<void> _createTable(Database db, String table) async {
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS $table ('
+      'id TEXT PRIMARY KEY NOT NULL, '
+      'updated_at INTEGER NOT NULL, '
+      'payload BLOB NOT NULL)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_${table}_updated ON $table (updated_at)',
+    );
+  }
+
   static Future<void> _onCreate(Database db, int version) async {
-    for (final table in [notesTable, credentialsTable]) {
-      await db.execute(
-        'CREATE TABLE $table ('
-        'id TEXT PRIMARY KEY NOT NULL, '
-        'updated_at INTEGER NOT NULL, '
-        'payload BLOB NOT NULL)',
-      );
-      await db.execute('CREATE INDEX idx_${table}_updated ON $table (updated_at)');
+    for (final table in allTables) {
+      await _createTable(db, table);
     }
   }
 
