@@ -54,11 +54,51 @@ jobs:
         run: flutter test
         continue-on-error: true
 
+      # 1st try: small APKs (R8 code shrinking + resource shrinking).
       - name: Build small APKs (arm64 for modern phones, arm for old ones)
-        run: >
-          flutter build apk --release --split-per-abi
-          --target-platform android-arm64,android-arm
-          --obfuscate --split-debug-info=build/symbols
+        id: shrunk
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          flutter build apk --release --split-per-abi \
+            --target-platform android-arm64,android-arm \
+            --obfuscate --split-debug-info=build/symbols 2>&1 | tee build.log
+
+      # 2nd try (only if the 1st failed): same build without code shrinking, so
+      # you still get an APK. It is bigger; the error summary below shows why
+      # shrinking failed.
+      - name: Fallback build without code shrinking
+        if: steps.shrunk.outcome == 'failure'
+        run: |
+          set -o pipefail
+          echo "::warning::Shrinking build failed. Retrying without R8 (APK will be larger)."
+          for f in android/app/build.gradle.kts android/app/build.gradle; do
+            [ -f "$f" ] || continue
+            sed -i 's/isMinifyEnabled = true/isMinifyEnabled = false/; s/isShrinkResources = true/isShrinkResources = false/; s/minifyEnabled true/minifyEnabled false/; s/shrinkResources true/shrinkResources false/' "$f"
+          done
+          flutter build apk --release --split-per-abi \
+            --target-platform android-arm64,android-arm \
+            --obfuscate --split-debug-info=build/symbols 2>&1 | tee build-fallback.log
+
+      # Prints only the lines that explain a failure (full logs are also uploaded).
+      - name: Error summary
+        if: always() && (steps.shrunk.outcome == 'failure' || failure())
+        run: |
+          for f in build.log build-fallback.log; do
+            [ -f "$f" ] || continue
+            echo "=================== $f ==================="
+            grep -nE "(^e: |^Error|error:|Error:|FAILURE|What went wrong|Missing class|Execution failed|R8|Could not|Unresolved|Exception|OutOfMemory|Task .* FAILED)" -A4 "$f" | head -250 || true
+          done
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            build.log
+            build-fallback.log
+          if-no-files-found: ignore
 
       - name: Size, permissions and checksums
         run: |
