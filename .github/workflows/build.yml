@@ -64,7 +64,19 @@ jobs:
 
       - name: Test
         continue-on-error: true
-        run: flutter test
+        run: |
+          flutter test 2>&1 | tee test.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            echo "::warning::Some tests failed. The APK is still built."
+            {
+              echo "### Failed tests"
+              echo '```'
+              grep -E "\[E\]|failed|Failed" test.log | head -40 || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit 0
 
       # 1st try: small APKs (R8 code shrinking + resource shrinking).
       - name: Build small APKs (arm64 for modern phones, arm for old ones)
@@ -104,21 +116,36 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="build-${{ github.run_number }}"
-          gh release create "$TAG" \
-            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
-            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk \
-            --prerelease --target "$GITHUB_SHA" \
+          FILES="build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk"
+          # shellcheck disable=SC2086
+          gh release create "$TAG" $FILES \
+            --latest --target "$GITHUB_SHA" \
             --title "Secure Vault build ${{ github.run_number }}" \
-            --notes "Install app-arm64-v8a-release.apk on modern phones, app-armeabi-v7a-release.apk on old 32-bit phones."
+            --notes "Install app-arm64-v8a-release.apk on modern phones, app-armeabi-v7a-release.apk on old 32-bit phones." \
+            || gh release upload "$TAG" $FILES --clobber   # re-run of the same build
           gh release list --limit 100 --json tagName --jq '.[].tagName' \
             | grep '^build-' | tail -n +4 \
             | while read -r old; do gh release delete "$old" --cleanup-tag -y || true; done
+          URL="${{ github.server_url }}/${{ github.repository }}/releases/tag/$TAG"
+          echo "APK download page: $URL"
           {
             echo "### APK ready"
-            echo "Download it from the repository's **Releases** page: tag \`$TAG\`."
+            echo "Download: $URL"
+            echo ""
+            echo "Open the link, then under **Assets** tap \`app-arm64-v8a-release.apk\`."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Optional extra copy; skipped silently when the artifact quota is full.
+      # Extra copy as a workflow artifact; skipped silently if the quota is full.
+      - name: Upload APKs as artifact
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: apks
+          retention-days: 3
+          path: |
+            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+
       - name: Upload build logs
         if: always()
         continue-on-error: true
@@ -130,4 +157,5 @@ jobs:
             build.log
             build-fallback.log
             analyze.log
+            test.log
           if-no-files-found: ignore

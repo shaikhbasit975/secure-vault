@@ -26,7 +26,7 @@ void main() {
         },
       ),
     );
-    await old.insert('notes', {'id': 'n1', 'updated_at': 1, 'payload': [1, 2, 3]});
+    await old.execute("INSERT INTO notes (id, updated_at, payload) VALUES ('n1', 1, X'010203')");
     await old.close();
 
     // The new app version opens the same file.
@@ -37,8 +37,11 @@ void main() {
         .map((r) => r['name'])
         .toSet();
     expect(tables, containsAll(['notes', 'credentials', 'folders', 'images']));
-    expect(await upgraded.db.query('notes'), hasLength(1));
-    expect(await upgraded.db.getVersion(), AppDatabase.schemaVersion);
+    final notes = await upgraded.db.rawQuery('SELECT id, updated_at FROM notes');
+    expect(notes, hasLength(1));
+    expect(notes.single['id'], 'n1');
+    final version = await upgraded.db.rawQuery('PRAGMA user_version');
+    expect(version.single.values.first, AppDatabase.schemaVersion);
 
     await upgraded.close();
     dir.deleteSync(recursive: true);
