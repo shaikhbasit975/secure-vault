@@ -10,6 +10,7 @@ cp -R android_overlay/app/. android/app/
 rm -rf android/app/src/main/res/values-night \
        android/app/src/main/res/drawable-night \
        android/app/src/main/res/drawable-v21 \
+       android/app/src/main/res/values-v* \
        android/app/src/main/res/mipmap-*
 
 # 3) Gradle: minSdk 23, shrinking, compressed libs, desugaring, release signing.

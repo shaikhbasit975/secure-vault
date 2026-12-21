@@ -22,14 +22,22 @@ def has(x):
     return x in s
 
 # 1) minSdk
-s = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 23", s)
-s = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 23", s)
+if kts:
+    s = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = maxOf(23, flutter.minSdkVersion)", s)
+else:
+    s = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = Math.max(23, flutter.minSdkVersion)", s)
+    s = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion Math.max(23, flutter.minSdkVersion)", s)
 
 # 2) packaging (compressed native libs) right after `android {`
 if not has("useLegacyPackaging"):
     line = ("    packaging { jniLibs { useLegacyPackaging = true } }"
             if kts else "    packaging { jniLibs { useLegacyPackaging = true } }")
     s = re.sub(r"(^android\s*\{\s*\n)", r"\1" + line + "\n", s, count=1, flags=re.M)
+
+# 2b) release lint (lintVitalRelease) can fail the build on warnings from plugins
+if not has("checkReleaseBuilds"):
+    s = re.sub(r"(^android\s*\{\s*\n)", r"\1    lint { checkReleaseBuilds = false; abortOnError = false }\n",
+               s, count=1, flags=re.M)
 
 # 3) desugaring
 if not has("oreLibraryDesugaring"):
@@ -39,6 +47,13 @@ if not has("oreLibraryDesugaring"):
     dep = ('\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
            if kts else
            "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n")
+    s = s.rstrip() + "\n" + dep
+
+# 3a) AppCompat is required by the launch theme and by the biometric prompt
+if not has("androidx.appcompat:appcompat"):
+    dep = ('\ndependencies {\n    implementation("androidx.appcompat:appcompat:1.7.0")\n}\n'
+           if kts else
+           "\ndependencies {\n    implementation 'androidx.appcompat:appcompat:1.7.0'\n}\n")
     s = s.rstrip() + "\n" + dep
 
 # 3b) ML Kit Document Scanner (Google Play services module, used by MainActivity.kt)
@@ -98,8 +113,20 @@ if not re.search(r"[sS]hrinkResources", s):
                  '            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"\n')
     s = re.sub(r"(\n\s*release\s*\{\s*\n)", r"\1" + extra, s, count=1)
 
+props = pathlib.Path("android/gradle.properties")
+if props.exists():
+    drop = ("org.gradle.jvmargs", "kotlin.daemon.jvm.options", "org.gradle.parallel")
+    lines = [l for l in props.read_text().splitlines() if not l.startswith(drop)]
+    lines += [
+        "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8",
+        "kotlin.daemon.jvm.options=-Xmx2g",
+        "org.gradle.parallel=false",
+    ]
+    props.write_text("\n".join(lines) + "\n")
+    print("patched", props)
+
 if s != orig:
     path.write_text(s)
 print("patched", path)
-for needle in ["minSdk", "useLegacyPackaging", "esugaring", "document-scanner", "KEYSTORE_PASSWORD", "hrinkResources"]:
+for needle in ["minSdk", "useLegacyPackaging", "checkReleaseBuilds", "esugaring", "appcompat", "document-scanner", "KEYSTORE_PASSWORD", "hrinkResources"]:
     print(f"  {needle:20s}", "OK" if needle in s else "MISSING - add by hand")

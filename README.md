@@ -213,3 +213,23 @@ OCR: delete `lib/services/expiry_scanner.dart`, remove the "Read from picture"
 button and `ExpiryScanner` usage in `image_details_sheet.dart` / `app.dart` /
 `app_dependencies.dart`, and delete `google_mlkit_text_recognition` from
 `pubspec.yaml`. Manual date picking and all alerts keep working.
+
+## 11. If the GitHub build fails
+
+The workflow already protects the build: lint cannot abort it, Gradle memory is
+limited for GitHub's runners, R8 ignores missing optional classes, and if the
+shrinking build still fails it **retries without shrinking** so you get an APK.
+To see why something failed, open the run -> step **"Error summary"** (only the
+error lines) or download the **build-logs** artifact. The lines to look for are
+`What went wrong`, `e: ` (Kotlin), `Error:` (Dart) and `Missing class`.
+Also expand the **Analyze** step: it lists Dart errors even though it does not
+stop the build.
+
+### Where the APK is
+The workflow publishes the APKs as a **GitHub Release** (repository -> *Releases*,
+tag `build-<number>`), not as an Actions artifact, so the free artifact storage
+quota ("Artifact storage quota has been hit") cannot block it. Only the 3 newest
+builds are kept. If the quota message still appears for the optional log
+artifact, it is harmless; clear space under Actions -> the run -> delete artifacts.
+When a build fails, copy the block that starts with
+`WHY THE BUILD FAILED` (end of the failing step, also on the run's Summary page).

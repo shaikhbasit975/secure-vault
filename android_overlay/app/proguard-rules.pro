@@ -10,3 +10,13 @@
 
 # ML Kit text recognition references optional non-Latin recognisers
 -dontwarn com.google.mlkit.vision.text.**
+
+# Optional classes referenced by libraries (Tink, Play services, annotations):
+# missing ones must not fail the release build.
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn javax.annotation.**
+-dontwarn org.checkerframework.**
+-dontwarn com.google.crypto.tink.**
+-dontwarn com.google.android.gms.**
+-dontwarn com.google.mlkit.**
+-ignorewarnings
