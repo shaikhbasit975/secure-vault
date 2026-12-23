@@ -172,11 +172,11 @@ class MainActivity : FlutterFragmentActivity() {
                 try {
                     startIntentSenderForResult(sender, requestScan, null, 0, 0, 0)
                 } catch (e: Exception) {
-                    failPending("scanner_unavailable", "${e.javaClass.simpleName}: ${e.message}")
+                    failPending("scanner_unavailable", describe(e))
                 }
             }
             .addOnFailureListener { e ->
-                failPending("scanner_unavailable", "${e.javaClass.simpleName}: ${e.message}")
+                failPending("scanner_unavailable", describe(e))
             }
     }
 
@@ -200,6 +200,12 @@ class MainActivity : FlutterFragmentActivity() {
             // Leave the fingerprints empty.
         }
         return info
+    }
+
+    /** "ExceptionName: message @ frame <- frame" (first frames only). */
+    private fun describe(e: Throwable): String {
+        val frames = e.stackTrace.take(3).joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}" }
+        return "${e.javaClass.simpleName}: ${e.message} @ $frames"
     }
 
     private fun fingerprint(algorithm: String, bytes: ByteArray): String =
@@ -237,11 +243,11 @@ class MainActivity : FlutterFragmentActivity() {
                     finish()
                 }
                 .addOnFailureListener { e ->
-                    report["scanner"] = "FAILED: ${e.javaClass.simpleName}: ${e.message}"
+                    report["scanner"] = "FAILED: ${describe(e)}"
                     finish()
                 }
         } catch (e: Exception) {
-            report["scanner"] = "FAILED: ${e.javaClass.simpleName}: ${e.message}"
+            report["scanner"] = "FAILED: ${describe(e)}"
             finish()
         }
 
@@ -257,13 +263,13 @@ class MainActivity : FlutterFragmentActivity() {
                     finish()
                 }
                 .addOnFailureListener { e ->
-                    report["ocr"] = "FAILED: ${e.javaClass.simpleName}: ${e.message}"
+                    report["ocr"] = "FAILED: ${describe(e)}"
                     recognizer.close()
                     bitmap.recycle()
                     finish()
                 }
         } catch (e: Exception) {
-            report["ocr"] = "FAILED: ${e.javaClass.simpleName}: ${e.message}"
+            report["ocr"] = "FAILED: ${describe(e)}"
             finish()
         }
     }

@@ -257,3 +257,10 @@ buttons). "Copy report" puts all of it in one text you can send. Typical results
 * **"Drive API is not turned on":** enable *Google Drive API* in Google Cloud.
 * **Scanner or text reading FAILED:** the phone has no Google Play services, or
   the module is still downloading (keep internet on, wait a minute).
+
+### Scanner / text reading show "NullPointerException" in Troubleshooting
+That was R8 (code shrinking) renaming internals of the ML Kit and Play services
+libraries. `android_overlay/app/proguard-rules.pro` now keeps them untouched. To
+test whether shrinking is to blame, run the workflow by hand
+(Actions -> Build APK -> Run workflow) and untick **Code shrinking**: that build
+is bigger but never touches those classes.

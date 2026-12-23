@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      shrink:
+        description: "Code shrinking (R8). Untick to build a bigger APK without shrinking, to test if shrinking breaks something."
+        type: boolean
+        default: true
 
 permissions:
   contents: write   # needed to publish the APK as a GitHub Release
@@ -78,6 +83,15 @@ jobs:
           fi
           exit 0
 
+      - name: Disable shrinking (manual run option)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.shrink == false }}
+        run: |
+          for f in android/app/build.gradle.kts android/app/build.gradle; do
+            [ -f "$f" ] || continue
+            sed -i 's/isMinifyEnabled = true/isMinifyEnabled = false/; s/isShrinkResources = true/isShrinkResources = false/; s/minifyEnabled true/minifyEnabled false/; s/shrinkResources true/shrinkResources false/' "$f"
+          done
+          echo "::warning::Shrinking disabled for this run (bigger APK)."
+
       # 1st try: small APKs (R8 code shrinking + resource shrinking).
       - name: Build small APKs (arm64 for modern phones, arm for old ones)
         id: shrunk
@@ -95,6 +109,19 @@ jobs:
             sed -i 's/isMinifyEnabled = true/isMinifyEnabled = false/; s/isShrinkResources = true/isShrinkResources = false/; s/minifyEnabled true/minifyEnabled false/; s/shrinkResources true/shrinkResources false/' "$f"
           done
           bash tools/build_apk.sh build-fallback.log
+
+      - name: Check that ML Kit classes were not renamed by R8
+        continue-on-error: true
+        run: |
+          AN=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/apkanalyzer 2>/dev/null | head -1)
+          [ -n "$AN" ] || { echo "apkanalyzer not found, skipping"; exit 0; }
+          APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          N=$("$AN" dex packages --defined-only "$APK" | grep -c "com.google.mlkit.vision.documentscanner" || true)
+          echo "ML Kit document scanner classes with original names: $N"
+          {
+            echo "### ML Kit classes in the APK"
+            echo "document scanner packages found with original names: **$N** (0 would mean R8 renamed them)"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Size, permissions and checksums
         run: |

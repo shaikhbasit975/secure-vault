@@ -20,3 +20,25 @@
 -dontwarn com.google.android.gms.**
 -dontwarn com.google.mlkit.**
 -ignorewarnings
+
+# ---------------------------------------------------------------------------
+# Google ML Kit (document scanner, text recognition) and Google Play services.
+# These libraries find their own classes by name (component registrars read
+# from the manifest) and parcel objects reflectively. R8 renaming/removing
+# them caused NullPointerException in release builds. Keep them untouched.
+# ---------------------------------------------------------------------------
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,Exceptions
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_** { *; }
+-keep class com.google.android.gms.dynamite.** { *; }
+-keep class com.google.android.gms.tasks.** { *; }
+-keep class com.google.android.gms.common.annotation.** { *; }
+-keep class com.google.android.gms.common.api.** { *; }
+-keep class com.google.android.gms.auth.** { *; }
+-keep class com.google.android.datatransport.** { *; }
+-keep class com.google.firebase.components.** { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
+-keep @com.google.android.gms.common.annotation.KeepName class * { *; }
+-keepclassmembers class * {
+    @com.google.android.gms.common.annotation.KeepName *;
+}
