@@ -87,7 +87,7 @@ class AppDependencies {
     await settings.load();
 
     final authService = AuthService(store: store, crypto: crypto);
-    final google = GoogleAccountService();
+    final google = GoogleAccountService(guard);
     final sync = CloudSyncService(
       storage: DriveAppDataStorage(google.authHeaders),
       crypto: crypto,

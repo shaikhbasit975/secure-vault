@@ -2,6 +2,11 @@ package com.securevault.secure_vault
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.os.Build
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -10,9 +15,17 @@ import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * FlutterFragmentActivity is required by local_auth (biometric prompt).
@@ -52,6 +65,18 @@ class MainActivity : FlutterFragmentActivity() {
             .setMethodCallHandler { call, result ->
                 if (call.method == "readUri") {
                     readUri(call.argument<String>("uri"), result)
+                    return@setMethodCallHandler
+                }
+                if (call.method == "getSigningInfo") {
+                    result.success(signingInfo())
+                    return@setMethodCallHandler
+                }
+                if (call.method == "diagnose") {
+                    runDiagnostics(result)
+                    return@setMethodCallHandler
+                }
+                if (call.method == "recognizeText") {
+                    recognizeText(call.argument<ByteArray>("bytes"), result)
                     return@setMethodCallHandler
                 }
                 if (call.method == "deleteUri") {
@@ -147,18 +172,149 @@ class MainActivity : FlutterFragmentActivity() {
                 try {
                     startIntentSenderForResult(sender, requestScan, null, 0, 0, 0)
                 } catch (e: Exception) {
-                    failPending("scanner_unavailable", "The document scanner could not be started")
+                    failPending("scanner_unavailable", "${e.javaClass.simpleName}: ${e.message}")
                 }
             }
-            .addOnFailureListener {
-                failPending("scanner_unavailable", "The document scanner is not available on this device")
+            .addOnFailureListener { e ->
+                failPending("scanner_unavailable", "${e.javaClass.simpleName}: ${e.message}")
             }
+    }
+
+    /** Certificate fingerprints of the installed app (needed for Google sign-in). */
+    @Suppress("DEPRECATION")
+    private fun signingInfo(): HashMap<String, String> {
+        val info = hashMapOf("package" to packageName, "sha1" to "", "sha256" to "")
+        try {
+            val bytes: ByteArray? = if (Build.VERSION.SDK_INT >= 28) {
+                val pkg = packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                pkg.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+            } else {
+                val pkg = packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+                pkg.signatures?.firstOrNull()?.toByteArray()
+            }
+            if (bytes != null) {
+                info["sha1"] = fingerprint("SHA-1", bytes)
+                info["sha256"] = fingerprint("SHA-256", bytes)
+            }
+        } catch (e: Exception) {
+            // Leave the fingerprints empty.
+        }
+        return info
+    }
+
+    private fun fingerprint(algorithm: String, bytes: ByteArray): String =
+        MessageDigest.getInstance(algorithm).digest(bytes).joinToString(":") { "%02X".format(it) }
+
+    /** Checks Google Play services, the document scanner and the OCR module. */
+    private fun runDiagnostics(result: MethodChannel.Result) {
+        val report = ConcurrentHashMap<String, String>()
+        report["device"] = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+
+        val availability = GoogleApiAvailability.getInstance()
+        val code = availability.isGooglePlayServicesAvailable(this)
+        report["playServices"] = if (code == ConnectionResult.SUCCESS) {
+            "OK"
+        } else {
+            "PROBLEM: ${availability.getErrorString(code)} (code $code)"
+        }
+
+        val remaining = AtomicInteger(2)
+        fun finish() {
+            if (remaining.decrementAndGet() == 0) {
+                runOnUiThread { result.success(HashMap(report)) }
+            }
+        }
+
+        try {
+            val options = GmsDocumentScannerOptions.Builder()
+                .setPageLimit(1)
+                .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+                .build()
+            GmsDocumentScanning.getClient(options)
+                .getStartScanIntent(this)
+                .addOnSuccessListener {
+                    report["scanner"] = "OK"
+                    finish()
+                }
+                .addOnFailureListener { e ->
+                    report["scanner"] = "FAILED: ${e.javaClass.simpleName}: ${e.message}"
+                    finish()
+                }
+        } catch (e: Exception) {
+            report["scanner"] = "FAILED: ${e.javaClass.simpleName}: ${e.message}"
+            finish()
+        }
+
+        try {
+            val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.WHITE)
+            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener {
+                    report["ocr"] = "OK"
+                    recognizer.close()
+                    bitmap.recycle()
+                    finish()
+                }
+                .addOnFailureListener { e ->
+                    report["ocr"] = "FAILED: ${e.javaClass.simpleName}: ${e.message}"
+                    recognizer.close()
+                    bitmap.recycle()
+                    finish()
+                }
+        } catch (e: Exception) {
+            report["ocr"] = "FAILED: ${e.javaClass.simpleName}: ${e.message}"
+            finish()
+        }
     }
 
     private fun failPending(code: String, message: String) {
         val result = pendingResult
         pendingResult = null
         result?.error(code, message, null)
+    }
+
+    /**
+     * On-device OCR with ML Kit's *unbundled* text recognition (the model is
+     * provided by Google Play services, so it does not enlarge the APK).
+     * The picture stays in memory.
+     */
+    private fun recognizeText(bytes: ByteArray?, result: MethodChannel.Result) {
+        if (bytes == null) {
+            result.error("bad_args", "Missing image", null)
+            return
+        }
+        Thread {
+            try {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                val longest = maxOf(bounds.outWidth, bounds.outHeight)
+                while (longest / sample > 2600) sample *= 2
+                val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                val bitmap: Bitmap? = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                if (bitmap == null) {
+                    runOnUiThread { result.error("decode_failed", "Not a readable image", null) }
+                    return@Thread
+                }
+                val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                    .addOnSuccessListener { text ->
+                        recognizer.close()
+                        bitmap.recycle()
+                        runOnUiThread { result.success(text.text) }
+                    }
+                    .addOnFailureListener {
+                        recognizer.close()
+                        bitmap.recycle()
+                        runOnUiThread {
+                            result.error("ocr_failed", "Text recognition is not available yet", null)
+                        }
+                    }
+            } catch (e: Exception) {
+                runOnUiThread { result.error("ocr_failed", "Text recognition failed", null) }
+            }
+        }.start()
     }
 
     /** Overwrites and deletes a temporary scan file left by the scanner. */

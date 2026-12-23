@@ -92,6 +92,9 @@ class CloudSyncService {
     }
   }
 
+  /// Number of files in the cloud folder (also proves that access works).
+  Future<int> ping() async => (await storage.list()).length;
+
   Future<bool> hasBackup() async {
     final list = await storage.list();
     return list.containsKey(keyFile) && list.containsKey(dataFile);

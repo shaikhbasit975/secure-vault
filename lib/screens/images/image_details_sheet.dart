@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme/app_theme.dart';
@@ -77,6 +78,16 @@ class _DetailsSheetState extends State<_DetailsSheet> {
       } else {
         setState(() => _expiry = date);
         showSnack(context, 'Found ${formatDay(date)}. Please check that it is correct.');
+      }
+    } on PlatformException catch (e) {
+      if (mounted) {
+        showSnack(
+          context,
+          e.code == 'ocr_failed'
+              ? 'Text reading needs Google Play services and may still be '
+                  'downloading. Try again in a minute, or pick the date yourself.'
+              : 'Could not read this picture. Pick the date yourself.',
+        );
       }
     } catch (_) {
       if (mounted) showSnack(context, 'Could not read this picture. Pick the date yourself.');

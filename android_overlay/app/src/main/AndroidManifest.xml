@@ -49,6 +49,11 @@
             </intent-filter>
         </receiver>
 
+        <!-- Play services downloads the (unbundled) text recognition model after install. -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="ocr" />
+
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

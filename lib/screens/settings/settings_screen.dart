@@ -14,6 +14,7 @@ import '../../providers/cloud_controller.dart';
 import '../cloud/cloud_settings_screen.dart';
 import 'backup_flow.dart';
 import 'change_pin_screen.dart';
+import 'diagnostics_screen.dart';
 import 'info_pages.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -191,6 +192,12 @@ class SettingsScreen extends StatelessWidget {
                 title: 'Privacy policy',
                 subtitle: 'What the app does with your data',
                 onTap: () => _push(context, InfoPage.privacy),
+              ),
+              _Tile(
+                icon: Icons.build_circle_outlined,
+                title: 'Troubleshooting',
+                subtitle: 'Check Google backup, scanner and text reading',
+                onTap: () => _push(context, const DiagnosticsScreen()),
               ),
               const _Tile(
                 icon: Icons.info_outline_rounded,

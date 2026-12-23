@@ -11,6 +11,7 @@ import '../../widgets/common.dart';
 import '../../widgets/expiry_widgets.dart';
 import '../../widgets/vault_thumb.dart';
 import 'folder_picker.dart';
+import '../settings/diagnostics_screen.dart';
 import 'image_details_sheet.dart';
 import 'image_viewer_screen.dart';
 
@@ -168,15 +169,7 @@ class _ImagesScreenState extends State<ImagesScreen> {
     try {
       pages = await files.scanDocument();
     } on PlatformException catch (e) {
-      if (mounted) {
-        showSnack(
-          context,
-          e.code == 'scanner_unavailable'
-              ? 'The document scanner needs Google Play services and is not '
-                  'available on this device. Use "Choose from gallery" with a photo.'
-              : 'Scanning failed. Please try again.',
-        );
-      }
+      if (mounted) await _showScanError(e.message ?? e.code);
       return;
     } catch (_) {
       if (mounted) showSnack(context, 'Scanning failed. Please try again.');
@@ -221,6 +214,36 @@ class _ImagesScreenState extends State<ImagesScreen> {
     if (setExpiry == true && result.firstId != null && mounted) {
       await showImageDetailsSheet(context, result.firstId!);
     }
+  }
+
+  Future<void> _showScanError(String detail) {
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Scanner could not start', style: AppText.h2),
+        content: Text(
+          'The document scanner is a Google Play services module. It needs '
+          'Google Play services and, the first time, an internet connection.\n\n'
+          'Details: $detail\n\nYou can still use "Choose from gallery" with a photo.',
+          style: AppText.body,
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const DiagnosticsScreen()),
+              );
+            },
+            child: const Text('Troubleshooting'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _exportPdf() async {

@@ -125,6 +125,21 @@ class CloudController extends ChangeNotifier {
     }
   }
 
+  /// Troubleshooting: checks sign-in and access to the Drive app folder.
+  Future<String> testDriveAccess() async {
+    try {
+      final email = await _google.signInSilently();
+      if (email == null) {
+        return 'FAILED: not signed in to Google. Connect the account first.';
+      }
+      final count = await _sync.ping();
+      return 'OK: signed in as $email, Google Drive reachable '
+          '($count file${count == 1 ? '' : 's'} in the app folder).';
+    } catch (e) {
+      return 'FAILED: ${_message(e)}';
+    }
+  }
+
   // ---- protection (backup passphrase + PIN recovery) -----------------------
 
   /// Sets the backup passphrase, enables PIN recovery and makes the first

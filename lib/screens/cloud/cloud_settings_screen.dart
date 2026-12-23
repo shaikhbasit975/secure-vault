@@ -6,6 +6,7 @@ import '../../core/utils/formatters.dart';
 import '../../providers/cloud_controller.dart';
 import '../../widgets/common.dart';
 import '../settings/backup_flow.dart';
+import '../settings/diagnostics_screen.dart';
 
 class CloudSettingsScreen extends StatelessWidget {
   const CloudSettingsScreen({super.key});
@@ -234,6 +235,14 @@ class CloudSettingsScreen extends StatelessWidget {
                 onPressed: cloud.busy ? null : () => _disconnect(context),
               ),
             ],
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const DiagnosticsScreen()),
+              ),
+              icon: const Icon(Icons.build_circle_outlined, size: 18),
+              label: const Text('Problems? Open Troubleshooting'),
+            ),
           ],
         ),
       ),

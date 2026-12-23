@@ -63,6 +63,14 @@ if not has("play-services-mlkit-document-scanner"):
            "\ndependencies {\n    implementation 'com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1'\n}\n")
     s = s.rstrip() + "\n" + dep
 
+# 3c) ML Kit text recognition, UNBUNDLED (model comes from Google Play services,
+#     so it adds almost nothing to the APK; used by MainActivity.recognizeText)
+if not has("play-services-mlkit-text-recognition"):
+    dep = ('\ndependencies {\n    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")\n}\n'
+           if kts else
+           "\ndependencies {\n    implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.1'\n}\n")
+    s = s.rstrip() + "\n" + dep
+
 # 4) signing from environment variables (CI) with debug fallback (local)
 if not has("KEYSTORE_PASSWORD"):
     if kts:
@@ -128,5 +136,5 @@ if props.exists():
 if s != orig:
     path.write_text(s)
 print("patched", path)
-for needle in ["minSdk", "useLegacyPackaging", "checkReleaseBuilds", "esugaring", "appcompat", "document-scanner", "KEYSTORE_PASSWORD", "hrinkResources"]:
+for needle in ["minSdk", "useLegacyPackaging", "checkReleaseBuilds", "esugaring", "appcompat", "document-scanner", "text-recognition", "KEYSTORE_PASSWORD", "hrinkResources"]:
     print(f"  {needle:20s}", "OK" if needle in s else "MISSING - add by hand")

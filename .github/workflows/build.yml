@@ -100,6 +100,23 @@ jobs:
         run: |
           cd build/app/outputs/flutter-apk
           ls -l *.apk
+          echo "---- Size check (target: 20 MB or less) ----"
+          {
+            echo "### APK size"
+            for f in *.apk; do
+              bytes=$(stat -c%s "$f")
+              mb=$(awk "BEGIN { printf \"%.1f\", $bytes/1048576 }")
+              echo "- $f: **$mb MB**"
+              if [ "$bytes" -gt 20971520 ]; then
+                echo "::warning::$f is $mb MB, above the 20 MB target"
+              fi
+            done
+            echo ""
+            echo "Biggest files inside app-arm64-v8a-release.apk (compressed bytes):"
+            echo '```'
+            unzip -lv app-arm64-v8a-release.apk | awk 'NR>3 && $1 ~ /^[0-9]+$/ {print $3, $8}' | sort -rn | head -15
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
           echo "---- SHA-256 ----"
           sha256sum *.apk
           echo "---- Permissions declared by the APK ----"

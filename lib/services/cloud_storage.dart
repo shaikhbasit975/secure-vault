@@ -10,6 +10,49 @@ class CloudException implements Exception {
   String toString() => message;
 }
 
+/// Explains a failed Google Drive response in words the user can act on.
+String driveErrorMessage(int status, Uint8List body) {
+  String? reason;
+  String? message;
+  try {
+    final json = jsonDecode(utf8.decode(body));
+    final error = json is Map<String, dynamic> ? json['error'] : null;
+    if (error is Map<String, dynamic>) {
+      message = error['message'] as String?;
+      final errors = error['errors'];
+      if (errors is List && errors.isNotEmpty && errors.first is Map) {
+        reason = (errors.first as Map)['reason'] as String?;
+      }
+      reason ??= error['status'] as String?;
+    }
+  } catch (_) {}
+
+  if (status == 401) {
+    return 'Your Google session expired. Disconnect the Google account and '
+        'connect it again.';
+  }
+  if (reason == 'accessNotConfigured' ||
+      (message ?? '').contains('has not been used in project') ||
+      (message ?? '').contains('is disabled')) {
+    return 'The Google Drive API is not turned on in your Google Cloud project. '
+        'Open Google Cloud > APIs & Services > Library, search "Google Drive '
+        'API" and press Enable, then try again in a minute.';
+  }
+  if (reason == 'insufficientPermissions' ||
+      reason == 'forbidden' ||
+      reason == 'PERMISSION_DENIED') {
+    return 'Google did not give this app access to its Drive folder. Disconnect '
+        'the account, connect it again and allow the access request.';
+  }
+  if (reason == 'storageQuotaExceeded') {
+    return 'Your Google Drive storage is full.';
+  }
+  if (reason == 'rateLimitExceeded' || reason == 'userRateLimitExceeded') {
+    return 'Google is busy. Please try again in a minute.';
+  }
+  return 'Google Drive error ($status${reason == null ? '' : ': $reason'}).';
+}
+
 class CloudFile {
   const CloudFile({required this.id, required this.name, this.size});
   final String id;
@@ -64,11 +107,6 @@ class DriveAppDataStorage implements CloudStorage {
         builder.add(chunk);
       }
       final result = _Response(response.statusCode, builder.takeBytes());
-      if (result.status == 401 || result.status == 403) {
-        throw const CloudException(
-          'Google denied access. Reconnect your Google account and try again.',
-        );
-      }
       return result;
     } on CloudException {
       rethrow;
@@ -85,7 +123,7 @@ class DriveAppDataStorage implements CloudStorage {
 
   Map<String, dynamic> _json(_Response r) {
     if (r.status < 200 || r.status >= 300) {
-      throw CloudException('Google Drive error (${r.status}).');
+      throw CloudException(driveErrorMessage(r.status, r.body));
     }
     return jsonDecode(utf8.decode(r.body)) as Map<String, dynamic>;
   }
@@ -130,7 +168,7 @@ class DriveAppDataStorage implements CloudStorage {
       final r = await _send('PATCH', uri,
           extraHeaders: {'Content-Type': 'application/octet-stream'}, body: bytes);
       if (r.status < 200 || r.status >= 300) {
-        throw CloudException('Upload failed (${r.status}).');
+        throw CloudException(driveErrorMessage(r.status, r.body));
       }
       return;
     }
@@ -163,7 +201,7 @@ class DriveAppDataStorage implements CloudStorage {
     final r = await _send('GET', Uri.parse('$_api/files/$id?alt=media'));
     if (r.status == 404) return null;
     if (r.status < 200 || r.status >= 300) {
-      throw CloudException('Download failed (${r.status}).');
+      throw CloudException(driveErrorMessage(r.status, r.body));
     }
     return r.body;
   }
@@ -174,7 +212,7 @@ class DriveAppDataStorage implements CloudStorage {
     if (id == null) return;
     final r = await _send('DELETE', Uri.parse('$_api/files/$id'));
     if (r.status != 404 && (r.status < 200 || r.status >= 300)) {
-      throw CloudException('Delete failed (${r.status}).');
+      throw CloudException(driveErrorMessage(r.status, r.body));
     }
     _cache = {...?_cache}..remove(name);
   }

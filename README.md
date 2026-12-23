@@ -189,7 +189,7 @@ Everything is optional and off until you connect an account in
    package name `com.securevault.secure_vault`, SHA-1 = the certificate of the
    **stable keystore** below.
 
-### Stable signing key (required: the SHA-1 must not change between builds)
+### Stable signing key (create locally; never expose it in Actions logs)
 
 ```sh
 keytool -genkey -v -keystore vault.jks -alias vault -keyalg RSA -keysize 2048 -validity 10000
@@ -197,22 +197,30 @@ keytool -list -v -keystore vault.jks -alias vault        # copy the SHA1 into Go
 base64 -w0 vault.jks                                      # (macOS: base64 -i vault.jks)
 ```
 
-GitHub repo -> Settings -> Secrets and variables -> Actions -> add
+Run these commands on your own computer, not in a GitHub Actions workflow.
+Add the resulting values under GitHub repo -> Settings -> Secrets and variables -> Actions:
 `KEYSTORE_BASE64` (the base64 text), `KEYSTORE_PASSWORD`, `KEY_ALIAS` (`vault`),
 `KEY_PASSWORD`. **Back up vault.jks somewhere safe and never commit it**: if you
 lose it you cannot update the installed app. Without these secrets the workflow
 still builds, but with the debug key and Google sign-in will fail.
 
-## 10. APK size note
+## 10. APK size (target: 20 MB or less)
 
-The document scanner is a Google Play services module (about 0.5 MB in the
-APK; the module itself is downloaded by Play services on first use).
+Install the **arm64** APK (`app-arm64-v8a-release.apk`). What keeps it small:
 
-ML Kit OCR adds several MB per ABI. If the APK is above your 20 MB limit, drop
-OCR: delete `lib/services/expiry_scanner.dart`, remove the "Read from picture"
-button and `ExpiryScanner` usage in `image_details_sheet.dart` / `app.dart` /
-`app_dependencies.dart`, and delete `google_mlkit_text_recognition` from
-`pubspec.yaml`. Manual date picking and all alerts keep working.
+* **OCR is not bundled.** "Read from picture" uses ML Kit's *unbundled* text
+  recognition: the model is a Google Play services module (downloaded by
+  Play services after install), so it adds almost nothing to the APK. The
+  bundled plugin version added roughly 10 MB.
+* The document scanner is also a Play services module (about 0.5 MB).
+* R8 code shrinking, resource shrinking, obfuscation, icon tree-shaking,
+  compressed native libraries, no image/font assets.
+* One APK per CPU type (no universal APK).
+
+The workflow prints every APK's size, warns above 20 MB and lists the biggest
+files inside the APK (Actions -> run -> Summary, or the "Size, permissions and
+checksums" step). If a build had to use the *fallback without shrinking* (see
+section 11) it will be larger.
 
 ## 11. If the GitHub build fails
 
@@ -233,3 +241,19 @@ builds are kept. If the quota message still appears for the optional log
 artifact, it is harmless; clear space under Actions -> the run -> delete artifacts.
 When a build fails, copy the block that starts with
 `WHY THE BUILD FAILED` (end of the failing step, also on the run's Summary page).
+
+## 12. Troubleshooting inside the app
+
+*Settings -> About -> **Troubleshooting*** runs every check that Google backup,
+PIN reset, document scanning and expiry-date reading depend on: Google Play
+services, the scanner module, the text-reading module, the Google account, real
+access to the Drive folder, and this build's package name + SHA-1 (with copy
+buttons). "Copy report" puts all of it in one text you can send. Typical results:
+
+* **Sign-in error 10:** the SHA-1 is not registered in Google Cloud (or the app is
+  signed with a temporary key: do the signing-key steps in section 9).
+* **Sign-in error 12500:** finish the OAuth consent screen and add your account
+  as a test user.
+* **"Drive API is not turned on":** enable *Google Drive API* in Google Cloud.
+* **Scanner or text reading FAILED:** the phone has no Google Play services, or
+  the module is still downloading (keep internet on, wait a minute).

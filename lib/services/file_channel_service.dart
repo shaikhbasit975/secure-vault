@@ -18,6 +18,14 @@ class PickedImage {
   final int size;
 }
 
+/// Certificate fingerprints of the installed app (Google sign-in needs them).
+class SigningInfo {
+  const SigningInfo({required this.packageName, required this.sha1, required this.sha256});
+  final String packageName;
+  final String sha1;
+  final String sha256;
+}
+
 /// Saves / opens files through the Android Storage Access Framework
 /// (implemented in MainActivity.kt). No storage permission is required.
 class FileChannelService {
@@ -102,5 +110,29 @@ class FileChannelService {
       });
       return saved ?? false;
     });
+  }
+
+  /// Package name and signing-certificate SHA-1 / SHA-256 of this build.
+  Future<SigningInfo?> signingInfo() async {
+    try {
+      final map = await _channel.invokeMapMethod<String, String>('getSigningInfo');
+      if (map == null) return null;
+      return SigningInfo(
+        packageName: map['package'] ?? '',
+        sha1: map['sha1'] ?? '',
+        sha256: map['sha256'] ?? '',
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Checks Google Play services, the document scanner and the OCR module.
+  Future<Map<String, String>> diagnose() async {
+    try {
+      return await _channel.invokeMapMethod<String, String>('diagnose') ?? {};
+    } catch (e) {
+      return {'error': '$e'};
+    }
   }
 }
