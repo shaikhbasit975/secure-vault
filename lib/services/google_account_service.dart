@@ -17,22 +17,25 @@ abstract class GoogleAccount {
 /// Returns null when the user simply cancelled.
 String? explainSignInError(PlatformException e) {
   final raw = '${e.code} ${e.message ?? ''} ${e.details ?? ''}';
-  if (e.code == 'sign_in_canceled' || raw.contains('12501')) return null;
-  if (raw.contains('ApiException: 10') || raw.contains('DEVELOPER_ERROR')) {
+  // The status code follows the (possibly renamed) exception class: "h6: 10:".
+  final codeMatch = RegExp(r'\w+:\s*(\d{1,5})\s*:').firstMatch(raw);
+  final code = codeMatch == null ? null : int.parse(codeMatch.group(1)!);
+  if (e.code == 'sign_in_canceled' || code == 12501 || raw.contains('12501')) return null;
+  if (code == 10 || raw.contains('ApiException: 10') || raw.contains('DEVELOPER_ERROR')) {
     return 'Google sign-in is not set up for this build (error 10). The signing '
         'key (SHA-1) of this app is not registered in Google Cloud. Open '
         'Settings > Troubleshooting, copy the SHA-1 and add it to your Android '
         'OAuth client.';
   }
-  if (raw.contains('12500')) {
+  if (code == 12500 || raw.contains('12500')) {
     return 'Google sign-in failed (error 12500). In Google Cloud finish the OAuth '
         'consent screen (app name and support e-mail) and add your Google '
         'account as a test user.';
   }
-  if (e.code == 'network_error' || raw.contains('ApiException: 7')) {
+  if (e.code == 'network_error' || code == 7 || raw.contains('ApiException: 7')) {
     return 'No internet connection.';
   }
-  if (raw.contains('12502')) {
+  if (code == 12502 || raw.contains('12502')) {
     return 'Another Google sign-in is already running. Wait a moment and try again.';
   }
   var detail = raw.trim();

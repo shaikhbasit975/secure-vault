@@ -4,11 +4,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      shrink:
-        description: "Code shrinking (R8). Untick to build a bigger APK without shrinking, to test if shrinking breaks something."
-        type: boolean
-        default: true
 
 permissions:
   contents: write   # needed to publish the APK as a GitHub Release
@@ -49,7 +44,7 @@ jobs:
             echo "Using the stable release key."
             keytool -list -v -keystore android/app/vault.jks -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASSWORD" | grep -E "SHA1|SHA256" || true
           else
-            echo "No KEYSTORE_BASE64 secret: building with the debug key (Google Sign-In will NOT work)."
+            echo "::warning title=Temporary signing key::No KEYSTORE_BASE64 secret, so this APK is signed with a temporary key. Google sign-in (backup, PIN reset) will NOT work and every build needs the old app uninstalled first. Run the 'Create signing key' workflow once."
           fi
 
       - run: flutter pub get
@@ -83,75 +78,80 @@ jobs:
           fi
           exit 0
 
-      - name: Disable shrinking (manual run option)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.shrink == false }}
-        run: |
-          for f in android/app/build.gradle.kts android/app/build.gradle; do
-            [ -f "$f" ] || continue
-            sed -i 's/isMinifyEnabled = true/isMinifyEnabled = false/; s/isShrinkResources = true/isShrinkResources = false/; s/minifyEnabled true/minifyEnabled false/; s/shrinkResources true/shrinkResources false/' "$f"
-          done
-          echo "::warning::Shrinking disabled for this run (bigger APK)."
-
-      # 1st try: small APKs (R8 code shrinking + resource shrinking).
-      - name: Build small APKs (arm64 for modern phones, arm for old ones)
+      # Every run builds TWO sets of APKs:
+      #  - SecureVault-arm64.apk          small (R8 code shrinking)
+      #  - SecureVault-arm64-noshrink.apk bigger, but R8 cannot break anything
+      # If a feature (scanner, text reading, Google sign-in) fails in the small
+      # one, test the noshrink one: that shows whether shrinking is the cause.
+      - name: Build 1 - small APKs (code shrinking on)
         id: shrunk
         continue-on-error: true
         run: bash tools/build_apk.sh build.log
 
-      # 2nd try (only if the 1st failed): same build without code shrinking, so
-      # you still get an APK. It is bigger.
-      - name: Fallback build without code shrinking
-        if: steps.shrunk.outcome == 'failure'
+      - name: Save build 1
+        if: steps.shrunk.outcome == 'success'
         run: |
-          echo "::warning::Shrinking build failed. Retrying without R8 (APK will be larger)."
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/SecureVault-arm64.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist/SecureVault-arm32.apk
+
+      - name: Build 2 - safe APKs (code shrinking off)
+        id: safe
+        # If build 1 failed, this build is the only APK, so it must not fail.
+        continue-on-error: ${{ steps.shrunk.outcome == 'success' }}
+        run: |
           for f in android/app/build.gradle.kts android/app/build.gradle; do
             [ -f "$f" ] || continue
             sed -i 's/isMinifyEnabled = true/isMinifyEnabled = false/; s/isShrinkResources = true/isShrinkResources = false/; s/minifyEnabled true/minifyEnabled false/; s/shrinkResources true/shrinkResources false/' "$f"
           done
-          bash tools/build_apk.sh build-fallback.log
+          bash tools/build_apk.sh build-safe.log
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/SecureVault-arm64-noshrink.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist/SecureVault-arm32-noshrink.apk
 
       - name: Check that ML Kit classes were not renamed by R8
+        if: steps.shrunk.outcome == 'success'
         continue-on-error: true
         run: |
           AN=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/apkanalyzer 2>/dev/null | head -1)
           [ -n "$AN" ] || { echo "apkanalyzer not found, skipping"; exit 0; }
-          APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-          N=$("$AN" dex packages --defined-only "$APK" | grep -c "com.google.mlkit.vision.documentscanner" || true)
+          N=$("$AN" dex packages --defined-only dist/SecureVault-arm64.apk | grep -c "com.google.mlkit.vision.documentscanner" || true)
           echo "ML Kit document scanner classes with original names: $N"
           {
-            echo "### ML Kit classes in the APK"
+            echo "### ML Kit classes in the small APK"
             echo "document scanner packages found with original names: **$N** (0 would mean R8 renamed them)"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Size, permissions and checksums
         run: |
-          cd build/app/outputs/flutter-apk
+          cd dist
           ls -l *.apk
           echo "---- Size check (target: 20 MB or less) ----"
           {
-            echo "### APK size"
+            echo "### APK sizes"
             for f in *.apk; do
               bytes=$(stat -c%s "$f")
               mb=$(awk "BEGIN { printf \"%.1f\", $bytes/1048576 }")
               echo "- $f: **$mb MB**"
-              if [ "$bytes" -gt 20971520 ]; then
+              if [ "$bytes" -gt 20971520 ] && [ "${f#*noshrink}" = "$f" ]; then
                 echo "::warning::$f is $mb MB, above the 20 MB target"
               fi
             done
             echo ""
-            echo "Biggest files inside app-arm64-v8a-release.apk (compressed bytes):"
+            echo "Biggest files inside the arm64 APK (compressed bytes):"
             echo '```'
-            unzip -lv app-arm64-v8a-release.apk | awk 'NR>3 && $1 ~ /^[0-9]+$/ {print $3, $8}' | sort -rn | head -15
+            unzip -lv SecureVault-arm64*.apk | awk 'NR>3 && $1 ~ /^[0-9]+$/ {print $3, $8}' | sort -rn | head -15
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
           echo "---- SHA-256 ----"
           sha256sum *.apk
+          FIRST=$(ls SecureVault-arm64*.apk | head -1)
           echo "---- Permissions declared by the APK ----"
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort | tail -1)
-          "$AAPT" dump permissions app-arm64-v8a-release.apk || true
+          "$AAPT" dump permissions "$FIRST" || true
           echo "---- APK signing certificate (SHA-1 must match Google Cloud) ----"
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort | tail -1)
-          "$APKSIGNER" verify --print-certs app-arm64-v8a-release.apk | grep -E "SHA-1|SHA-256" || true
+          "$APKSIGNER" verify --print-certs "$FIRST" | grep -E "SHA-1|SHA-256" || true
 
       # APKs are published as a GitHub Release: this does NOT use the Actions
       # artifact storage quota. Only the 3 newest builds are kept.
@@ -160,12 +160,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="build-${{ github.run_number }}"
-          FILES="build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk"
+          FILES=$(ls dist/*.apk)
           # shellcheck disable=SC2086
           gh release create "$TAG" $FILES \
             --latest --target "$GITHUB_SHA" \
             --title "Secure Vault build ${{ github.run_number }}" \
-            --notes "Install app-arm64-v8a-release.apk on modern phones, app-armeabi-v7a-release.apk on old 32-bit phones." \
+            --notes "SecureVault-arm64.apk = small build for modern phones and tablets. SecureVault-arm64-noshrink.apk = bigger build without code shrinking: use it if the scanner, text reading or Google sign-in fail in the small one. arm32 files are for old 32-bit devices." \
             || gh release upload "$TAG" $FILES --clobber   # re-run of the same build
           gh release list --limit 100 --json tagName --jq '.[].tagName' \
             | grep '^build-' | tail -n +4 \
@@ -176,7 +176,7 @@ jobs:
             echo "### APK ready"
             echo "Download: $URL"
             echo ""
-            echo "Open the link, then under **Assets** tap \`app-arm64-v8a-release.apk\`."
+            echo "Under **Assets** tap \`SecureVault-arm64.apk\` (small) or \`SecureVault-arm64-noshrink.apk\` (safe)."
           } >> "$GITHUB_STEP_SUMMARY"
 
       # Extra copy as a workflow artifact; skipped silently if the quota is full.
@@ -186,9 +186,7 @@ jobs:
         with:
           name: apks
           retention-days: 3
-          path: |
-            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+          path: dist/*.apk
 
       - name: Upload build logs
         if: always()
@@ -199,7 +197,7 @@ jobs:
           retention-days: 1
           path: |
             build.log
-            build-fallback.log
+            build-safe.log
             analyze.log
             test.log
           if-no-files-found: ignore

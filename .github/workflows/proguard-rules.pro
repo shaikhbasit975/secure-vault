@@ -29,12 +29,7 @@
 # ---------------------------------------------------------------------------
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,Exceptions
 -keep class com.google.mlkit.** { *; }
--keep class com.google.android.gms.internal.mlkit_** { *; }
--keep class com.google.android.gms.dynamite.** { *; }
--keep class com.google.android.gms.tasks.** { *; }
--keep class com.google.android.gms.common.annotation.** { *; }
--keep class com.google.android.gms.common.api.** { *; }
--keep class com.google.android.gms.auth.** { *; }
+-keep class com.google.android.gms.** { *; }
 -keep class com.google.android.datatransport.** { *; }
 -keep class com.google.firebase.components.** { *; }
 -keep class * implements com.google.firebase.components.ComponentRegistrar { *; }

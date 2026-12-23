@@ -1,0 +1,53 @@
+name: Create signing key (run once)
+
+# Google sign-in only works if the app is always signed with the SAME key.
+# Run this workflow ONCE (Actions -> "Create signing key" -> Run workflow),
+# open the run's Summary page, copy the 4 values into repository secrets,
+# register the SHA-1 in Google Cloud, and then DELETE this workflow run.
+on:
+  workflow_dispatch:
+
+jobs:
+  keygen:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate keystore
+        run: |
+          PASS=$(openssl rand -hex 12)
+          keytool -genkeypair -keystore vault.jks -alias vault \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$PASS" -keypass "$PASS" \
+            -dname "CN=Secure Vault, O=Personal, C=PK"
+          SHA1=$(keytool -list -v -keystore vault.jks -alias vault -storepass "$PASS" | grep -m1 "SHA1:" | sed 's/.*SHA1: *//')
+          B64=$(base64 -w0 vault.jks)
+          {
+            echo "## Signing key created"
+            echo ""
+            echo "1. Open **Settings > Secrets and variables > Actions > New repository secret**."
+            echo "2. Create these 4 secrets with exactly these names and values."
+            echo "3. Put the SHA-1 below into your Android OAuth client in Google Cloud."
+            echo "4. **Delete this workflow run** afterwards (the values are visible here)."
+            echo ""
+            echo "**KEY_ALIAS**"
+            echo '```'
+            echo "vault"
+            echo '```'
+            echo "**KEYSTORE_PASSWORD**"
+            echo '```'
+            echo "$PASS"
+            echo '```'
+            echo "**KEY_PASSWORD**"
+            echo '```'
+            echo "$PASS"
+            echo '```'
+            echo "**KEYSTORE_BASE64**"
+            echo '```'
+            echo "$B64"
+            echo '```'
+            echo ""
+            echo "**SHA-1 for Google Cloud**"
+            echo '```'
+            echo "$SHA1"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Done. Open this run's Summary page for the values."

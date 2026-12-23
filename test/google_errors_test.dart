@@ -19,6 +19,13 @@ void main() {
       expect(message, contains('Troubleshooting'));
     });
 
+    test('error 10 is recognised even when R8 renamed the exception class', () {
+      final message = explainSignInError(
+        PlatformException(code: 'sign_in_failed', message: 'h6: 10:'),
+      );
+      expect(message, contains('SHA-1'));
+    });
+
     test('error 12500 points to the consent screen', () {
       final message = explainSignInError(PlatformException(
         code: 'sign_in_failed',

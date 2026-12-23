@@ -189,7 +189,16 @@ Everything is optional and off until you connect an account in
    package name `com.securevault.secure_vault`, SHA-1 = the certificate of the
    **stable keystore** below.
 
-### Stable signing key (create locally; never expose it in Actions logs)
+### Easiest way: let GitHub create the signing key for you
+
+1. GitHub repo -> **Actions** -> **Create signing key (run once)** -> **Run workflow**.
+2. Open that run's **Summary** page. It lists the 4 secrets (`KEY_ALIAS`,
+   `KEYSTORE_PASSWORD`, `KEY_PASSWORD`, `KEYSTORE_BASE64`) and the **SHA-1**.
+3. Add the 4 secrets (Settings -> Secrets and variables -> Actions), put the
+   SHA-1 into your Android OAuth client in Google Cloud, then **delete that run**.
+4. Push again so the app is built with the permanent key.
+
+### Stable signing key by hand (same result)
 
 ```sh
 keytool -genkey -v -keystore vault.jks -alias vault -keyalg RSA -keysize 2048 -validity 10000
@@ -197,8 +206,7 @@ keytool -list -v -keystore vault.jks -alias vault        # copy the SHA1 into Go
 base64 -w0 vault.jks                                      # (macOS: base64 -i vault.jks)
 ```
 
-Run these commands on your own computer, not in a GitHub Actions workflow.
-Add the resulting values under GitHub repo -> Settings -> Secrets and variables -> Actions:
+GitHub repo -> Settings -> Secrets and variables -> Actions -> add
 `KEYSTORE_BASE64` (the base64 text), `KEYSTORE_PASSWORD`, `KEY_ALIAS` (`vault`),
 `KEY_PASSWORD`. **Back up vault.jks somewhere safe and never commit it**: if you
 lose it you cannot update the installed app. Without these secrets the workflow
@@ -264,3 +272,10 @@ libraries. `android_overlay/app/proguard-rules.pro` now keeps them untouched. To
 test whether shrinking is to blame, run the workflow by hand
 (Actions -> Build APK -> Run workflow) and untick **Code shrinking**: that build
 is bigger but never touches those classes.
+
+### Two APKs per build
+Every build produces **SecureVault-arm64.apk** (small, code shrinking on) and
+**SecureVault-arm64-noshrink.apk** (bigger, shrinking off). If scanner, text
+reading or Google sign-in fail in the small one but work in the noshrink one,
+code shrinking is the cause. The Troubleshooting report starts with the app
+version and build number so you can tell which build is installed.
