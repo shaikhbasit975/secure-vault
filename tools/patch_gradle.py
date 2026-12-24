@@ -71,17 +71,30 @@ if not has("play-services-mlkit-text-recognition"):
            "\ndependencies {\n    implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.1'\n}\n")
     s = s.rstrip() + "\n" + dep
 
-# 4) signing from environment variables (CI) with debug fallback (local)
-if not has("KEYSTORE_PASSWORD"):
+# 4) release signing.
+#    Priority: GitHub secrets (env vars) > the bundled permanent key
+#    (vault-release.p12 + vault-signing.properties, copied from the overlay) > debug key.
+#    A permanent key keeps the certificate SHA-1 identical for every build,
+#    which Google sign-in requires.
+if not has("vault-release.p12"):
     if kts:
         block = '''    signingConfigs {
         create("release") {
             val ksPass = System.getenv("KEYSTORE_PASSWORD")
+            val bundled = file("vault-release.p12")
             if (!ksPass.isNullOrEmpty()) {
                 storeFile = file("vault.jks")
                 storePassword = ksPass
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASSWORD")
+            } else if (bundled.exists()) {
+                val props = java.util.Properties()
+                file("vault-signing.properties").inputStream().use { props.load(it) }
+                storeFile = bundled
+                storeType = "pkcs12"
+                storePassword = props.getProperty("storePassword")
+                keyAlias = props.getProperty("keyAlias")
+                keyPassword = props.getProperty("keyPassword")
             }
         }
     }
@@ -89,7 +102,7 @@ if not has("KEYSTORE_PASSWORD"):
 '''
         s = re.sub(r"(\n\s*buildTypes\s*\{)", "\n" + block.rstrip("\n") + r"\1", s, count=1)
         s = re.sub(r"signingConfig\s*=\s*signingConfigs\.getByName\(\"debug\"\)",
-                   'signingConfig = if (!System.getenv("KEYSTORE_PASSWORD").isNullOrEmpty()) '
+                   'signingConfig = if (!System.getenv("KEYSTORE_PASSWORD").isNullOrEmpty() || file("vault-release.p12").exists()) '
                    'signingConfigs.getByName("release") else signingConfigs.getByName("debug")', s)
     else:
         block = '''    signingConfigs {
@@ -99,6 +112,14 @@ if not has("KEYSTORE_PASSWORD"):
                 storePassword System.getenv("KEYSTORE_PASSWORD")
                 keyAlias System.getenv("KEY_ALIAS")
                 keyPassword System.getenv("KEY_PASSWORD")
+            } else if (file("vault-release.p12").exists()) {
+                def props = new Properties()
+                file("vault-signing.properties").withInputStream { props.load(it) }
+                storeFile file("vault-release.p12")
+                storeType "pkcs12"
+                storePassword props.getProperty("storePassword")
+                keyAlias props.getProperty("keyAlias")
+                keyPassword props.getProperty("keyPassword")
             }
         }
     }
@@ -106,8 +127,8 @@ if not has("KEYSTORE_PASSWORD"):
 '''
         s = re.sub(r"(\n\s*buildTypes\s*\{)", "\n" + block.rstrip("\n") + r"\1", s, count=1)
         s = re.sub(r"signingConfig\s*=?\s*signingConfigs\.debug",
-                   'signingConfig System.getenv("KEYSTORE_PASSWORD") ? '
-                   'signingConfigs.release : signingConfigs.debug', s)
+                   'signingConfig ((System.getenv("KEYSTORE_PASSWORD") || file("vault-release.p12").exists()) ? '
+                   'signingConfigs.release : signingConfigs.debug)', s)
 
 # 5) shrinking in the release block
 if not re.search(r"[sS]hrinkResources", s):
@@ -136,5 +157,5 @@ if props.exists():
 if s != orig:
     path.write_text(s)
 print("patched", path)
-for needle in ["minSdk", "useLegacyPackaging", "checkReleaseBuilds", "esugaring", "appcompat", "document-scanner", "text-recognition", "KEYSTORE_PASSWORD", "hrinkResources"]:
+for needle in ["minSdk", "useLegacyPackaging", "checkReleaseBuilds", "esugaring", "appcompat", "document-scanner", "text-recognition", "vault-release.p12", "hrinkResources"]:
     print(f"  {needle:20s}", "OK" if needle in s else "MISSING - add by hand")

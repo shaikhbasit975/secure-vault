@@ -41,10 +41,10 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > android/app/vault.jks
-            echo "Using the stable release key."
+            echo "Using the release key from the GitHub secrets."
             keytool -list -v -keystore android/app/vault.jks -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASSWORD" | grep -E "SHA1|SHA256" || true
           else
-            echo "::warning title=Temporary signing key::No KEYSTORE_BASE64 secret, so this APK is signed with a temporary key. Google sign-in (backup, PIN reset) will NOT work and every build needs the old app uninstalled first. Run the 'Create signing key' workflow once."
+            echo "No signing secrets: using the permanent key bundled in the project (SHA-1 38:02:7C:50:6D:41:D5:E3:E3:75:65:4E:C5:2A:DA:5F:B3:61:07:F7)."
           fi
 
       - run: flutter pub get

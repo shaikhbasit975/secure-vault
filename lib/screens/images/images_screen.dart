@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -6,14 +8,15 @@ import '../../core/theme/app_theme.dart';
 import '../../models/vault_folder.dart';
 import '../../models/vault_image.dart';
 import '../../providers/images_controller.dart';
+import '../../providers/settings_controller.dart';
 import '../../services/file_channel_service.dart';
 import '../../widgets/common.dart';
 import '../../widgets/expiry_widgets.dart';
 import '../../widgets/vault_thumb.dart';
 import 'folder_picker.dart';
 import '../settings/diagnostics_screen.dart';
-import 'image_details_sheet.dart';
 import 'image_viewer_screen.dart';
+import 'scan_review_screen.dart';
 
 class ImagesScreen extends StatefulWidget {
   const ImagesScreen({super.key, required this.active});
@@ -99,43 +102,30 @@ class _ImagesScreenState extends State<ImagesScreen> {
     if (mounted) await _reportImport(result.added, result.errors);
   }
 
-  /// Encrypts and stores picked/scanned files one at a time (low memory).
-  Future<({int added, List<String> errors, String? firstId})> _importPicked(
-    List<PickedImage> picked, {
-    String Function(int index, PickedImage item)? nameFor,
-    bool deleteAfter = false,
-  }) async {
+  /// Encrypts and stores picked files one at a time (low memory).
+  Future<({int added, List<String> errors})> _importPicked(List<PickedImage> picked) async {
     final images = context.read<ImagesController>();
     final files = context.read<FileChannelService>();
     final errors = <String>[];
     var added = 0;
-    String? firstId;
-    await runWithProgress(context, 'Encrypting ${picked.length} page(s)\u2026', () async {
-      for (var i = 0; i < picked.length; i++) {
-        final item = picked[i];
+    await runWithProgress(context, 'Encrypting ${picked.length} image(s)\u2026', () async {
+      for (final item in picked) {
         try {
           final bytes = await files.readPicked(item);
           final error = await images.addImage(
-            ImportItem(name: nameFor?.call(i, item) ?? item.name, mime: item.mime, bytes: bytes),
+            ImportItem(name: item.name, mime: item.mime, bytes: bytes),
           );
           if (error == null) {
             added++;
-            firstId ??= images.lastAddedImageId;
           } else {
             errors.add(error);
           }
         } catch (_) {
           errors.add('${item.name}: could not be read.');
-        } finally {
-          if (deleteAfter) {
-            try {
-              await files.deletePicked(item);
-            } catch (_) {}
-          }
         }
       }
     });
-    return (added: added, errors: errors, firstId: firstId);
+    return (added: added, errors: errors);
   }
 
   Future<void> _reportImport(int added, List<String> errors) async {
@@ -163,11 +153,69 @@ class _ImagesScreenState extends State<ImagesScreen> {
   static String _stamp(DateTime d) =>
       '${d.year}${_two(d.month)}${_two(d.day)}-${_two(d.hour)}${_two(d.minute)}';
 
+  /// Asks how to scan. Returns the "enhance" choice, or null if cancelled.
+  Future<bool?> _askScanOptions(bool initial) {
+    var enhance = initial;
+    return showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Colors.white,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Scan document', style: AppText.h2),
+                const SizedBox(height: 8),
+                Text(
+                  'Put the document on a flat, well-lit surface. The scanner finds '
+                  'the edges and crops by itself. You can scan up to 10 pages and '
+                  'review them before anything is saved.',
+                  style: AppText.caption.copyWith(fontSize: 13.5),
+                ),
+                const SizedBox(height: 6),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Enhance scan', style: AppText.title),
+                  subtitle: Text(
+                    enhance
+                        ? 'On: filters and stain removal'
+                        : 'Off: keeps the original colours (crop and rotate only)',
+                    style: AppText.caption,
+                  ),
+                  value: enhance,
+                  onChanged: (v) => setSheet(() => enhance = v),
+                ),
+                const SizedBox(height: 8),
+                PrimaryButton(
+                  label: 'Open scanner',
+                  icon: Icons.document_scanner_outlined,
+                  onPressed: () => Navigator.pop(ctx, enhance),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _scanDocument() async {
     final files = context.read<FileChannelService>();
+    final settings = context.read<SettingsController>();
+    final enhance = await _askScanOptions(settings.scanEnhance);
+    if (enhance == null || !mounted) return;
+    if (enhance != settings.scanEnhance) await settings.setScanEnhance(enhance);
+
     final List<PickedImage> pages;
     try {
-      pages = await files.scanDocument();
+      pages = await files.scanDocument(enhance: enhance);
     } on PlatformException catch (e) {
       if (mounted) await _showScanError(e.message ?? e.code);
       return;
@@ -177,42 +225,37 @@ class _ImagesScreenState extends State<ImagesScreen> {
     }
     if (pages.isEmpty || !mounted) return;
 
-    final stamp = _stamp(DateTime.now());
-    final result = await _importPicked(
-      pages,
-      deleteAfter: true,
-      nameFor: (i, _) => 'Scan $stamp p${i + 1}.jpg',
-    );
+    // Read the pages into memory and wipe the scanner's temporary files at once.
+    final bytes = <Uint8List>[];
+    await runWithProgress(context, 'Preparing ${pages.length} page(s)\u2026', () async {
+      for (final page in pages) {
+        try {
+          bytes.add(await files.readPicked(page));
+        } catch (_) {
+          // Skipped pages are simply not reviewed.
+        } finally {
+          try {
+            await files.deletePicked(page);
+          } catch (_) {}
+        }
+      }
+    });
     if (!mounted) return;
-    if (result.errors.isNotEmpty) {
-      await _reportImport(result.added, result.errors);
-      if (result.added == 0 || !mounted) return;
+    if (bytes.isEmpty) {
+      showSnack(context, 'Could not read the scanned pages.');
+      return;
     }
-    final setExpiry = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        icon: const Icon(Icons.check_circle_rounded, color: AppColors.success, size: 32),
-        title: const Text('Scan saved', style: AppText.h2),
-        content: Text(
-          '${result.added} page${result.added == 1 ? '' : 's'} saved and encrypted. '
-          'Does this document have an expiry date? The app can read it from the '
-          'scan and remind you before it expires.',
-          style: AppText.body,
+
+    final saved = await Navigator.of(context).push<int>(
+      MaterialPageRoute<int>(
+        builder: (_) => ScanReviewScreen(
+          pages: bytes,
+          defaultName: 'Scan ${_stamp(DateTime.now())}',
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Not now')),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Set expiry date'),
-          ),
-        ],
       ),
     );
-    if (setExpiry == true && result.firstId != null && mounted) {
-      await showImageDetailsSheet(context, result.firstId!);
+    if (saved != null && mounted) {
+      showSnack(context, 'Saved $saved page${saved == 1 ? '' : 's'}.');
     }
   }
 

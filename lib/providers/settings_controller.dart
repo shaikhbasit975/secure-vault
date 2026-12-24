@@ -16,6 +16,7 @@ class SettingsController extends ChangeNotifier {
   int get autoLockSeconds => _settings.autoLockSeconds;
   int get clipboardClearSeconds => _settings.clipboardClearSeconds;
   bool get biometricEnabled => _settings.biometricEnabled;
+  bool get scanEnhance => _settings.scanEnhance;
 
   Future<void> load() async {
     try {
@@ -37,6 +38,9 @@ class SettingsController extends ChangeNotifier {
 
   Future<void> setBiometricEnabled(bool enabled) =>
       _save(_settings.copyWith(biometricEnabled: enabled));
+
+  Future<void> setScanEnhance(bool enabled) =>
+      _save(_settings.copyWith(scanEnhance: enabled));
 
   Future<void> reset() async {
     _settings = const AppSettings();

@@ -129,7 +129,7 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "scanDocument" -> {
                         pendingResult = result
-                        startScanner(call.argument<Int>("pageLimit") ?: 10)
+                        startScanner(call.argument<Int>("pageLimit") ?: 10, call.argument<Boolean>("enhance") ?: false)
                     }
                     "saveBytes" -> {
                         val bytes = call.argument<ByteArray>("bytes")
@@ -159,12 +159,16 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     @Suppress("DEPRECATION")
-    private fun startScanner(pageLimit: Int) {
+    private fun startScanner(pageLimit: Int, enhance: Boolean) {
         val options = GmsDocumentScannerOptions.Builder()
             .setGalleryImportAllowed(true)
             .setPageLimit(pageLimit)
             .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
-            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+            // Enhance off: BASE = crop and rotate only, no filters or clean-up.
+            .setScannerMode(
+                if (enhance) GmsDocumentScannerOptions.SCANNER_MODE_FULL
+                else GmsDocumentScannerOptions.SCANNER_MODE_BASE
+            )
             .build()
         GmsDocumentScanning.getClient(options)
             .getStartScanIntent(this)

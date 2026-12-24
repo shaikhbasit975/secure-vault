@@ -59,7 +59,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
       'Document scanner: ${n['scanner'] ?? '?'}',
       'Text reading (OCR): ${n['ocr'] ?? '?'}',
       'Package: ${_signing?.packageName ?? '?'}',
-      'SHA-1: ${_signing?.sha1 ?? '?'}',
+      'SHA-1: ${_signing?.sha1 ?? '?'} (${_signing?.sha1 == AppInfo.bundledKeySha1 ? 'permanent key' : 'other key'})',
       'Google account: ${s.email ?? 'not connected'}',
       'Backup set up: ${s.protectionReady}, PIN reset on: ${s.recoveryEnabled}, '
           'last backup: ${s.lastBackup == null ? 'never' : formatDate(s.lastBackup!)}',
@@ -136,6 +136,18 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
               value: n?['ocr'],
               hint: 'The text-reading module downloads after install. If it says '
                   'FAILED, keep internet on, wait a few minutes and run again.',
+            ),
+            _CheckCard(
+              title: 'Signing key',
+              value: _signing == null || _signing!.sha1.isEmpty
+                  ? null
+                  : (_signing!.sha1 == AppInfo.bundledKeySha1
+                      ? 'OK: permanent key (the SHA-1 to register in Google Cloud)'
+                      : 'FAILED: this build is signed with a different key '
+                          '(${_signing!.sha1}). Google sign-in only works if exactly '
+                          'this SHA-1 is registered.'),
+              hint: 'Builds made by this project use the permanent key. A different '
+                  'SHA-1 means a temporary or older key.',
             ),
             _CheckCard(
               title: 'Google account',

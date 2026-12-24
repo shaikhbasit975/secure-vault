@@ -189,7 +189,14 @@ Everything is optional and off until you connect an account in
    package name `com.securevault.secure_vault`, SHA-1 = the certificate of the
    **stable keystore** below.
 
-### Easiest way: let GitHub create the signing key for you
+### Signing key
+**Nothing to do:** this project already contains a permanent signing key
+(`android_overlay/app/vault-release.p12`), so every build has the same
+SHA-1: `38:02:7C:50:6D:41:D5:E3:E3:75:65:4E:C5:2A:DA:5F:B3:61:07:F7`.
+Keep the GitHub repository **private** (the key and its password are in it).
+The options below are only for people who want the key kept out of the repo.
+
+### Optional: let GitHub create a different signing key for you
 
 1. GitHub repo -> **Actions** -> **Create signing key (run once)** -> **Run workflow**.
 2. Open that run's **Summary** page. It lists the 4 secrets (`KEY_ALIAS`,
@@ -279,3 +286,34 @@ Every build produces **SecureVault-arm64.apk** (small, code shrinking on) and
 reading or Google sign-in fail in the small one but work in the noshrink one,
 code shrinking is the cause. The Troubleshooting report starts with the app
 version and build number so you can tell which build is installed.
+
+## 13. Google setup checklist (about 5 minutes, only you can do it)
+
+Package name: `com.securevault.secure_vault`
+SHA-1: `38:02:7C:50:6D:41:D5:E3:E3:75:65:4E:C5:2A:DA:5F:B3:61:07:F7`
+
+1. https://console.cloud.google.com -> project selector -> **New project** (any name).
+2. **APIs & Services -> Library** -> search *Google Drive API* -> **Enable**.
+3. **APIs & Services -> OAuth consent screen** (Google Auth platform): User type
+   **External**, app name `Secure Vault`, your e-mail as support and developer
+   e-mail. **Data access / Scopes:** add `.../auth/drive.appdata`. **Audience /
+   Test users:** add your Google account. Press **Publish app** (no review is
+   needed for this scope).
+4. **Credentials -> Create credentials -> OAuth client ID -> Android**: package
+   name and SHA-1 from above. (No JSON file is needed.)
+5. Install the new build. *Settings -> About -> Troubleshooting* must show
+   **Signing key: OK**. Then *Settings -> Google account -> Connect*.
+
+A new phone or an app update signed with the same key keeps working. Because
+every build now uses the same key, a new build installs **over** the old one
+without uninstalling (the very first switch from a build with a different key
+needs one uninstall).
+
+## 14. Scanning
+
+*Images -> Add / Scan -> Scan document*: first choose **Enhance scan** (off by
+default = original colours, crop and rotate only; the choice is remembered and
+can also be changed in Settings -> Scanning). After scanning, the **Review scan**
+screen lets you remove pages, name the document, pick the folder (or put the
+pages in a new folder), accept the expiry date read from the scan, and save a
+PDF copy. Nothing is stored until you press Save.

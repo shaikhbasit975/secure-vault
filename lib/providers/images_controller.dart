@@ -212,14 +212,19 @@ class ImagesController extends ChangeNotifier {
   }
 
   /// Creates a folder inside the current folder. Returns an error or null.
-  Future<String?> createFolder(String name) async {
-    final error = _validateFolderName(name, _currentFolderId);
-    if (error != null) return error;
+  Future<String?> createFolder(String name) async =>
+      (await createFolderAt(_currentFolderId, name)).error;
+
+  /// Creates a folder inside [parentId] (null = top level) and returns its id,
+  /// or an error message.
+  Future<({String? id, String? error})> createFolderAt(String? parentId, String name) async {
+    final error = _validateFolderName(name, parentId);
+    if (error != null) return (id: null, error: error);
     final now = _clock();
     final folder = VaultFolder(
       id: newId(),
       name: name.trim(),
-      parentId: _currentFolderId,
+      parentId: parentId,
       createdAt: now,
       updatedAt: now,
     );
@@ -227,7 +232,7 @@ class ImagesController extends ChangeNotifier {
     _allFolders = [..._allFolders, folder];
     notifyListeners();
     _onChanged?.call();
-    return null;
+    return (id: folder.id, error: null);
   }
 
   Future<String?> renameFolder(String id, String name) async {
@@ -267,9 +272,14 @@ class ImagesController extends ChangeNotifier {
 
   // ---- pictures ----------------------------------------------------------------
 
-  /// Encrypts and stores one picture in the current folder. Returns an error
-  /// message, or null on success.
-  Future<String?> addImage(ImportItem item) async {
+  /// Encrypts and stores one picture. By default it goes into the folder that
+  /// is open; pass `inCurrentFolder: false` with [folderId] (null = top level)
+  /// to choose another one. Returns an error message, or null on success.
+  Future<String?> addImage(
+    ImportItem item, {
+    String? folderId,
+    bool inCurrentFolder = true,
+  }) async {
     if (item.bytes.isEmpty) return '${item.name}: the file is empty.';
     if (item.bytes.length > ImageFileStore.maxImageBytes) {
       return '${item.name}: larger than 30 MB.';
@@ -285,7 +295,7 @@ class ImagesController extends ChangeNotifier {
     await _files.save(id, item.bytes, thumb);
     final image = VaultImage(
       id: id,
-      folderId: _currentFolderId,
+      folderId: inCurrentFolder ? _currentFolderId : folderId,
       name: item.name,
       mime: item.mime,
       sizeBytes: item.bytes.length,

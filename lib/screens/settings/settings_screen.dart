@@ -141,6 +141,22 @@ class SettingsScreen extends StatelessWidget {
               ),
             ]),
             const SizedBox(height: 24),
+            const Text('SCANNING', style: AppText.label),
+            const SizedBox(height: 8),
+            _Group(children: [
+              _Tile(
+                icon: Icons.auto_fix_high_rounded,
+                title: 'Enhance scans',
+                subtitle: settings.scanEnhance
+                    ? 'On: filters and stain removal'
+                    : 'Off: keeps the original colours',
+                trailing: Switch(
+                  value: settings.scanEnhance,
+                  onChanged: settings.setScanEnhance,
+                ),
+              ),
+            ]),
+            const SizedBox(height: 24),
             const Text('GOOGLE ACCOUNT', style: AppText.label),
             const SizedBox(height: 8),
             _Group(children: [

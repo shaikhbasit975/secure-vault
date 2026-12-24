@@ -74,11 +74,14 @@ class FileChannelService {
   /// clean-up). Returns the scanned pages, or an empty list if cancelled.
   /// Throws [PlatformException] with code `scanner_unavailable` when the
   /// device has no Google Play services scanner.
-  Future<List<PickedImage>> scanDocument({int pageLimit = 10}) {
+  ///
+  /// With [enhance] false (default) the scanner only crops and rotates and
+  /// keeps the original colours; true also enables filters and stain removal.
+  Future<List<PickedImage>> scanDocument({int pageLimit = 10, bool enhance = false}) {
     return _guard.runSuspended(() async {
       final list = await _channel.invokeListMethod<Map<Object?, Object?>>(
         'scanDocument',
-        {'pageLimit': pageLimit},
+        {'pageLimit': pageLimit, 'enhance': enhance},
       );
       return _toPicked(list);
     });

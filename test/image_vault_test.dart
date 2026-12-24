@@ -232,6 +232,44 @@ void main() {
       expect(text.indexOf('/Width 300') < text.indexOf('/Width 100'), isTrue);
     });
 
+    test('addImage can save into a chosen folder without opening it', () async {
+      final created = await controller.createFolderAt(null, 'Passports');
+      expect(created.error, isNull);
+      expect(created.id, isNotNull);
+
+      expect(
+        await controller.addImage(
+          ImportItem(name: 'p1.jpg', mime: 'image/jpeg', bytes: _bytes('1')),
+          folderId: created.id,
+          inCurrentFolder: false,
+        ),
+        isNull,
+      );
+      // Still at the top level, and the picture is inside the folder.
+      expect(controller.currentFolderId, isNull);
+      expect(controller.imagesHere, isEmpty);
+      expect(controller.imageById(controller.lastAddedImageId!)!.folderId, created.id);
+      expect(controller.imageCountIn(created.id!), 1);
+
+      // folderId null + inCurrentFolder false means the top level.
+      controller.openFolder(created.id);
+      await controller.addImage(
+        ImportItem(name: 'top.jpg', mime: 'image/jpeg', bytes: _bytes('2')),
+        folderId: null,
+        inCurrentFolder: false,
+      );
+      expect(controller.imageById(controller.lastAddedImageId!)!.folderId, isNull);
+    });
+
+    test('createFolderAt nests folders and rejects duplicates', () async {
+      final a = await controller.createFolderAt(null, 'Scans');
+      final b = await controller.createFolderAt(a.id, 'Scan 1');
+      expect(controller.folderById(b.id)!.parentId, a.id);
+      final dup = await controller.createFolderAt(a.id, 'scan 1');
+      expect(dup.id, isNull);
+      expect(dup.error, contains('already exists'));
+    });
+
     test('clear drops everything from memory', () async {
       await controller.createFolder('X');
       controller.clear();

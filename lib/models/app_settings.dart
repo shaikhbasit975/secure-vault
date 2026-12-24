@@ -3,6 +3,7 @@ class AppSettings {
     this.autoLockSeconds = 60,
     this.clipboardClearSeconds = 30,
     this.biometricEnabled = false,
+    this.scanEnhance = false,
   });
 
   /// 0 means "lock immediately when the app goes to the background".
@@ -13,15 +14,21 @@ class AppSettings {
   final int clipboardClearSeconds;
   final bool biometricEnabled;
 
+  /// Document scanner filters / stain removal. Off by default: scans keep the
+  /// original colours (crop and rotate only).
+  final bool scanEnhance;
+
   AppSettings copyWith({
     int? autoLockSeconds,
     int? clipboardClearSeconds,
     bool? biometricEnabled,
+    bool? scanEnhance,
   }) {
     return AppSettings(
       autoLockSeconds: autoLockSeconds ?? this.autoLockSeconds,
       clipboardClearSeconds: clipboardClearSeconds ?? this.clipboardClearSeconds,
       biometricEnabled: biometricEnabled ?? this.biometricEnabled,
+      scanEnhance: scanEnhance ?? this.scanEnhance,
     );
   }
 
@@ -29,6 +36,7 @@ class AppSettings {
         'autoLockSeconds': autoLockSeconds,
         'clipboardClearSeconds': clipboardClearSeconds,
         'biometricEnabled': biometricEnabled,
+        'scanEnhance': scanEnhance,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -43,6 +51,7 @@ class AppSettings {
           ? clip
           : defaults.clipboardClearSeconds,
       biometricEnabled: json['biometricEnabled'] == true,
+      scanEnhance: json['scanEnhance'] == true,
     );
   }
 }
