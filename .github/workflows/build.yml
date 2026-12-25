@@ -31,6 +31,18 @@ jobs:
           channel: stable
           cache: true
 
+      # Gradle downloads (Kotlin, Android, Google libraries) are kept between runs, so
+      # a flaky download on one run does not repeat on the next.
+      - name: Restore Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
       - name: Create Android scaffolding and apply overlay
         run: |
           flutter create --org com.securevault --project-name secure_vault --platforms android /tmp/scaffold
@@ -201,3 +213,14 @@ jobs:
             analyze.log
             test.log
           if-no-files-found: ignore
+
+      # Saved even when the build failed, so partly downloaded files are not lost.
+      - name: Save Gradle cache
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ github.run_id }}

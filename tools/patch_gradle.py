@@ -144,12 +144,18 @@ if not re.search(r"[sS]hrinkResources", s):
 
 props = pathlib.Path("android/gradle.properties")
 if props.exists():
-    drop = ("org.gradle.jvmargs", "kotlin.daemon.jvm.options", "org.gradle.parallel")
+    drop = ("org.gradle.jvmargs", "kotlin.daemon.jvm.options", "org.gradle.parallel",
+            "systemProp.org.gradle.internal.")
     lines = [l for l in props.read_text().splitlines() if not l.startswith(drop)]
     lines += [
         "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8",
         "kotlin.daemon.jvm.options=-Xmx2g",
         "org.gradle.parallel=false",
+        # Be patient and retry when a Maven/Gradle server is slow or flaky.
+        "systemProp.org.gradle.internal.http.connectionTimeout=120000",
+        "systemProp.org.gradle.internal.http.socketTimeout=120000",
+        "systemProp.org.gradle.internal.repository.max.retries=10",
+        "systemProp.org.gradle.internal.repository.initial.backoff=2000",
     ]
     props.write_text("\n".join(lines) + "\n")
     print("patched", props)
