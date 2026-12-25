@@ -88,7 +88,7 @@ if not has("vault-release.p12"):
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASSWORD")
             } else if (bundled.exists()) {
-                val props = java.util.Properties()
+                val props = Properties()
                 file("vault-signing.properties").inputStream().use { props.load(it) }
                 storeFile = bundled
                 storeType = "pkcs12"
@@ -141,6 +141,11 @@ if not re.search(r"[sS]hrinkResources", s):
                  '            shrinkResources true\n'
                  '            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"\n')
     s = re.sub(r"(\n\s*release\s*\{\s*\n)", r"\1" + extra, s, count=1)
+
+# Inside android { } the name `java` means Gradle's java extension, so
+# `java.util.Properties` cannot be used there: import the class instead.
+if kts and "Properties()" in s and "import java.util.Properties" not in s:
+    s = "import java.util.Properties\n\n" + s
 
 props = pathlib.Path("android/gradle.properties")
 if props.exists():
